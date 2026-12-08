@@ -143,6 +143,8 @@ export component AppWindow inherits Window {
 
     // new group dialog
     in-out property <bool> asking-group: false;
+    // Confirmation field of the "new database" form (cleared right after use).
+    property <string> confirm-password;
     in-out property <string> new-group-name;
 
     // ---------------------------------------------------------------- callbacks
@@ -200,14 +202,26 @@ export component AppWindow inherits Window {
                         input-type: password;
                         placeholder-text: @tr("Mot de passe");
                         accepted => {
-                            if !root.create-mode { root.unlock(pw.text); pw.text = ""; }
+                            if !root.create-mode {
+                                root.unlock(pw.text);
+                                pw.text = "";
+                            } else if root.confirm-password != "" {
+                                root.create-db(pw.text, root.confirm-password);
+                                pw.text = "";
+                                root.confirm-password = "";
+                            }
                         }
                     }
                     if root.create-mode: Text { text: @tr("Confirmer le mot de passe"); font-size: 12px; }
-                    if root.create-mode: pw2 := LineEdit {
+                    if root.create-mode: LineEdit {
                         input-type: password;
                         placeholder-text: @tr("Confirmation");
-                        accepted => { root.create-db(pw.text, self.text); pw.text = ""; self.text = ""; }
+                        text <=> root.confirm-password;
+                        accepted => {
+                            root.create-db(pw.text, root.confirm-password);
+                            pw.text = "";
+                            root.confirm-password = "";
+                        }
                     }
                     Text { text: @tr("Fichier clé (facultatif)"); font-size: 12px; }
                     HorizontalLayout {
@@ -225,7 +239,12 @@ export component AppWindow inherits Window {
                         spacing: 8px;
                         Button {
                             text: root.create-mode ? @tr("Ouvrir une base existante") : @tr("Créer une nouvelle base");
-                            clicked => { root.create-mode = !root.create-mode; root.error = ""; }
+                            clicked => {
+                                root.create-mode = !root.create-mode;
+                                root.error = "";
+                                pw.text = "";
+                                root.confirm-password = "";
+                            }
                         }
                         Button {
                             text: root.create-mode ? @tr("Créer") : @tr("Déverrouiller");
@@ -233,7 +252,9 @@ export component AppWindow inherits Window {
                             enabled: !root.busy;
                             clicked => {
                                 if root.create-mode {
-                                    root.error = @tr("Saisissez la confirmation puis appuyez sur Entrée.");
+                                    root.create-db(pw.text, root.confirm-password);
+                                    pw.text = "";
+                                    root.confirm-password = "";
                                 } else {
                                     root.unlock(pw.text);
                                     pw.text = "";
