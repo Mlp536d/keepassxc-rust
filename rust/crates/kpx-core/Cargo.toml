@@ -1,0 +1,36 @@
+[package]
+name = "kpx-core"
+description = "Secure-by-design KDBX 4 password database engine (KeePassXC rewrite in Rust)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+aes = { version = "0.8", features = ["zeroize"] }
+argon2 = { version = "0.5", features = ["zeroize"] }
+base64 = "0.22"
+cbc = { version = "0.1", features = ["alloc", "zeroize"] }
+chacha20 = { version = "0.9", features = ["zeroize"] }
+chrono = { version = "0.4.45", default-features = false, features = ["std", "clock"] }
+flate2 = "1.1.11"
+hex = "0.4.3"
+hmac = "0.12"
+quick-xml = "0.37"
+rand = "0.8"
+salsa20 = { version = "0.10", features = ["zeroize"] }
+sha2 = "0.10"
+subtle = "2.6.1"
+tempfile = "3.27.0"
+thiserror = "2"
+twofish = { version = "0.7", features = ["zeroize"] }
+uuid = { version = "1", features = ["v4"] }
+zeroize = { version = "1.9.2", features = ["derive"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+zeroize = "1.9.2"
