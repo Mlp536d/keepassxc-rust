@@ -1,0 +1,121 @@
+# KeePassXC-Rust
+
+Réécriture en Rust de [KeePassXC](https://keepassxc.org), conçue « secure by design »
+et distribuée en **version portable** pour Windows, macOS et Linux (Debian, Arch, Red Hat
+et dérivées). Projet non officiel, indépendant de l'équipe KeePassXC.
+
+Le code C++ d'origine reste dans le dépôt comme référence ; ses bases de test
+(`tests/data`) servent à vérifier la compatibilité de la version Rust.
+
+## Contenu
+
+| Crate | Rôle |
+|---|---|
+| `crates/kpx-core` | Moteur : format KDBX, cryptographie, fichiers clés, modèle de données, générateur |
+| `crates/kpx-cli` | Outil en ligne de commande `kpx` |
+| `crates/kpx-gui` | Application de bureau `keepassxc-rust` (Slint) |
+
+## Compatibilité
+
+* **Lecture** : KDBX 4.0 / 4.1, KDBX 3.1 et 2.x (bases KeePassXC, KeePass 2, Strongbox, KeeWeb...).
+* **Écriture** : KDBX 4.1. Une base KDBX 3 est convertie en KDBX 4.1 + Argon2id au premier enregistrement.
+* Chiffrements : AES-256, ChaCha20, Twofish. Dérivation : Argon2id, Argon2d, AES-KDF.
+* Fichiers clés : XML v1 et v2 (avec somme de contrôle), 32 octets bruts, 64 caractères hexadécimaux, tout autre fichier (haché).
+* Conservés à l'enregistrement : historique, pièces jointes, icônes personnalisées, auto-type,
+  données personnalisées (y compris celles du navigateur KeePassXC), champs XML inconnus.
+* Non pris en charge pour l'instant : YubiKey (challenge-response), anciens fichiers KeePass 1 (`.kdb`).
+
+## Modèle de sécurité
+
+* **Aucun code `unsafe`** : `#![forbid(unsafe_code)]` dans tous les crates.
+* **Secrets effacés de la mémoire** : mots de passe, clés et données déchiffrées sont dans des types
+  `zeroize` (effacés à la libération) qui ne s'affichent jamais dans les journaux (`Debug` masqué).
+* **Intégrité avant tout** : SHA-256 et HMAC de l'en-tête puis HMAC de chaque bloc sont vérifiés
+  avant d'interpréter le moindre octet déchiffré. Comparaisons en temps constant.
+* **Entrées hostiles bornées** : tailles de champs, paramètres Argon2/AES-KDF (mémoire, itérations),
+  taille décompressée, profondeur et nombre d'éléments XML. Un fichier piégé ne peut ni saturer
+  la mémoire ni bloquer le programme indéfiniment.
+* **XML durci** : DTD refusées, aucune entité externe résolue (pas de XXE).
+* **Enregistrement atomique** : fichier temporaire, `fsync`, puis renommage ; une coupure de
+  courant ne peut pas corrompre la base. Fichier créé en `0600` (lecture/écriture propriétaire seul) sous Unix.
+* **Nouvelles bases** : Argon2id (64 Mio, 10 passes), sel et graine régénérés à chaque enregistrement,
+  flux interne ChaCha20.
+* **Mot de passe maître** jamais accepté en argument ni en variable d'environnement (visibles dans
+  la liste des processus) : saisie sans écho, ou entrée standard pour les scripts.
+* **Presse-papiers** effacé après 10 s s'il contient toujours la valeur copiée.
+* **Verrouillage automatique** après 5 min d'inactivité dans l'interface ; les modifications non
+  enregistrées sont sauvegardées d'abord, puis tous les secrets sont libérés.
+* **Aucun accès réseau, aucune télémétrie.** Pas de fichier de configuration : l'application est
+  réellement portable et ne laisse aucune trace hors de la base elle-même.
+* **Chaîne d'approvisionnement** : `cargo-deny` (vulnérabilités connues, licences, sources),
+  `Cargo.lock` versionné, builds `--locked`.
+
+### Limites connues
+
+* L'interface graphique doit transmettre le mot de passe à Slint lorsqu'il est affiché ou modifié ;
+  ces copies-là ne sont pas effacées par `zeroize`. Elles ne sont créées qu'à la demande.
+* Le verrouillage de la mémoire (`mlock`) et la protection contre les captures d'écran nécessitent
+  des appels système `unsafe` : prévus dans un crate isolé et audité, pas encore faits.
+* Les binaires macOS sont signés ad hoc mais pas notariés (il faut un compte Apple Developer) :
+  au premier lancement, clic droit > Ouvrir.
+
+## Compiler
+
+Rust 1.95 ou plus récent.
+
+```sh
+cd rust
+cargo test --workspace            # tests, dont ceux sur les bases de test de KeePassXC
+cargo build --release             # target/release/kpx et target/release/keepassxc-rust
+```
+
+Sous Linux, l'interface demande les en-têtes `fontconfig` et `xkbcommon` :
+`apt install libfontconfig1-dev libxkbcommon-dev` (Debian/Ubuntu),
+`dnf install fontconfig-devel libxkbcommon-devel` (Fedora/RHEL),
+`pacman -S fontconfig libxkbcommon` (Arch).
+
+## Versions portables
+
+La CI GitHub (`.github/workflows/rust.yml`) produit à chaque tag `rust-v*` :
+
+| Plateforme | Fichier | Remarques |
+|---|---|---|
+| Windows x64 | `keepassxc-rust-windows-x86_64.zip` | Exécutables autonomes (CRT statique), sans installation |
+| macOS (Intel + Apple Silicon) | `keepassxc-rust-macos-universal.zip` | `KeePassXC-Rust.app` + `kpx` |
+| Linux x64 | `keepassxc-rust-linux-x86_64.tar.gz` | Interface + CLI, glibc 2.31+ : Debian 11+, Ubuntu 20.04+, RHEL/Rocky/Alma 9+, Fedora, Arch |
+| Linux x64 | `kpx` (artefact `kpx-linux-x86_64-static`) | CLI 100 % statique (musl), toutes distributions |
+
+Une somme de contrôle `SHA256SUMS` accompagne chaque publication.
+
+## Utiliser la ligne de commande
+
+```sh
+kpx create coffre.kdbx --name "Perso"          # demande le mot de passe deux fois
+kpx mkdir coffre.kdbx /Internet
+kpx add coffre.kdbx /Internet/Gmail -u moi@example.com --url https://mail.google.com -g -L 24
+kpx ls -R coffre.kdbx
+kpx show coffre.kdbx /Internet/Gmail            # mot de passe masqué
+kpx show coffre.kdbx /Internet/Gmail -a password
+kpx clip coffre.kdbx /Internet/Gmail            # copié, effacé après 10 s
+kpx search coffre.kdbx gmail
+kpx edit coffre.kdbx /Internet/Gmail -g         # l'ancienne version va dans l'historique
+kpx rm coffre.kdbx /Internet/Gmail              # vers la corbeille
+kpx generate -L 32 --exclude-similar
+kpx diceware -W 7
+kpx create coffre2.kdbx -k coffre2.keyx --generate-key-file   # mot de passe + fichier clé
+echo "$MDP" | kpx ls coffre.kdbx                # script : mot de passe sur l'entrée standard
+```
+
+## Feuille de route
+
+1. ✅ Moteur KDBX, CLI, interface de base.
+2. Fusion/synchronisation de bases, import CSV/Bitwarden/1Password, export.
+3. TOTP, vérification des mots de passe compromis (HIBP hors ligne), rapports de santé.
+4. Auto-type, intégration navigateur (protocole KeePassXC-Browser), agent SSH, Secret Service (Linux).
+5. YubiKey challenge-response, déverrouillage rapide (Windows Hello / Touch ID).
+6. Traductions, accessibilité, `mlock` et protections mémoire.
+
+## Licence
+
+Code issu de KeePassXC : GPL-2.0 ou GPL-3.0. L'application de bureau, qui utilise Slint sous
+licence GPL-3.0, est distribuée sous GPL-3.0. Liste de mots EFF (`share/wordlists`) : CC BY 3.0 US.

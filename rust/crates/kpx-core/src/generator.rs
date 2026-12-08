@@ -54,7 +54,12 @@ impl Default for PasswordOptions {
 impl PasswordOptions {
     fn classes(&self) -> Vec<Vec<char>> {
         let mut out = vec![];
-        for (on, set) in [(self.lower, LOWER), (self.upper, UPPER), (self.digits, DIGITS), (self.symbols, SYMBOLS)] {
+        for (on, set) in [
+            (self.lower, LOWER),
+            (self.upper, UPPER),
+            (self.digits, DIGITS),
+            (self.symbols, SYMBOLS),
+        ] {
             if on {
                 let chars: Vec<char> = set
                     .chars()
@@ -88,7 +93,9 @@ pub fn password(o: &PasswordOptions) -> Result<SecretString> {
         return Err(Error::InvalidArgument("length must be between 1 and 4096".into()));
     }
     if o.every_class && o.length < classes.len() {
-        return Err(Error::InvalidArgument("length too short for the selected classes".into()));
+        return Err(Error::InvalidArgument(
+            "length too short for the selected classes".into(),
+        ));
     }
     let all: Vec<char> = classes.iter().flatten().copied().collect();
     let mut rng = OsRng;
@@ -145,7 +152,11 @@ mod tests {
 
     #[test]
     fn password_respects_classes() {
-        let o = PasswordOptions { length: 32, symbols: false, ..Default::default() };
+        let o = PasswordOptions {
+            length: 32,
+            symbols: false,
+            ..Default::default()
+        };
         for _ in 0..50 {
             let p = password(&o).unwrap();
             assert_eq!(p.expose().chars().count(), 32);

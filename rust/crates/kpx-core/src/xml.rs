@@ -38,12 +38,19 @@ impl std::fmt::Debug for Node {
 impl Node {
     /// New element with a name.
     pub fn new(name: &str) -> Self {
-        Self { name: name.to_owned(), ..Default::default() }
+        Self {
+            name: name.to_owned(),
+            ..Default::default()
+        }
     }
 
     /// New element with text content.
     pub fn text(name: &str, text: impl Into<String>) -> Self {
-        Self { name: name.to_owned(), text: Zeroizing::new(text.into()), ..Default::default() }
+        Self {
+            name: name.to_owned(),
+            text: Zeroizing::new(text.into()),
+            ..Default::default()
+        }
     }
 
     /// Appends a child, builder style.
@@ -88,7 +95,10 @@ pub fn parse(data: &[u8]) -> Result<Node> {
             let k = std::str::from_utf8(a.key.as_ref())
                 .map_err(|_| Error::BadXml("attribute not UTF-8".into()))?
                 .to_owned();
-            let v = a.unescape_value().map_err(|e| Error::BadXml(e.to_string()))?.into_owned();
+            let v = a
+                .unescape_value()
+                .map_err(|e| Error::BadXml(e.to_string()))?
+                .into_owned();
             n.attrs.push((k, v));
         }
         Ok(n)
@@ -138,9 +148,8 @@ pub fn parse(data: &[u8]) -> Result<Node> {
             }
             Event::CData(t) => {
                 if let Some(cur) = stack.last_mut() {
-                    cur.text.push_str(
-                        std::str::from_utf8(&t).map_err(|_| Error::BadXml("CDATA not UTF-8".into()))?,
-                    );
+                    cur.text
+                        .push_str(std::str::from_utf8(&t).map_err(|_| Error::BadXml("CDATA not UTF-8".into()))?);
                 }
             }
             Event::DocType(_) => return Err(Error::BadXml("DTD not allowed".into())),
@@ -194,7 +203,9 @@ mod tests {
 
     #[test]
     fn roundtrip() {
-        let n = Node::new("A").child(Node::text("B", "x < y & z")).child(Node::new("C").attr("k", "v\""));
+        let n = Node::new("A")
+            .child(Node::text("B", "x < y & z"))
+            .child(Node::new("C").attr("k", "v\""));
         let out = write(&n).unwrap();
         let p = parse(&out).unwrap();
         assert_eq!(p.find("B").unwrap().text.as_str(), "x < y & z");

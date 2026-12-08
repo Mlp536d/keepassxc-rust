@@ -7,8 +7,7 @@ use crate::error::{Error, Result};
 use crate::secret::{Key32, Key64, SecretBytes};
 use crate::variant::VariantDict;
 use aes::cipher::{
-    generic_array::GenericArray, BlockEncrypt, BlockDecryptMut, BlockEncryptMut, KeyInit, KeyIvInit,
-    StreamCipher,
+    generic_array::GenericArray, BlockDecryptMut, BlockEncrypt, BlockEncryptMut, KeyInit, KeyIvInit, StreamCipher,
 };
 use cbc::cipher::block_padding::Pkcs7;
 use hmac::{Hmac, Mac};
@@ -135,8 +134,8 @@ impl Cipher {
         let bad = |_| Error::InvalidCredentials;
         match self {
             Cipher::Aes256 => {
-                let d = cbc::Decryptor::<aes::Aes256>::new_from_slices(key, iv)
-                    .map_err(|_| Error::Crypto("aes init"))?;
+                let d =
+                    cbc::Decryptor::<aes::Aes256>::new_from_slices(key, iv).map_err(|_| Error::Crypto("aes init"))?;
                 Ok(Zeroizing::new(d.decrypt_padded_vec_mut::<Pkcs7>(data).map_err(bad)?))
             }
             Cipher::Twofish => {
@@ -146,8 +145,7 @@ impl Cipher {
             }
             Cipher::ChaCha20 => {
                 let mut out = Zeroizing::new(data.to_vec());
-                let mut c = chacha20::ChaCha20::new_from_slices(key, iv)
-                    .map_err(|_| Error::Crypto("chacha init"))?;
+                let mut c = chacha20::ChaCha20::new_from_slices(key, iv).map_err(|_| Error::Crypto("chacha init"))?;
                 c.apply_keystream(&mut out);
                 Ok(out)
             }
@@ -223,7 +221,13 @@ impl std::fmt::Debug for Kdf {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Kdf::Aes { rounds, .. } => write!(f, "AES-KDF(rounds={rounds})"),
-            Kdf::Argon2 { id, memory, iterations, parallelism, .. } => write!(
+            Kdf::Argon2 {
+                id,
+                memory,
+                iterations,
+                parallelism,
+                ..
+            } => write!(
                 f,
                 "{}(m={} MiB, t={iterations}, p={parallelism})",
                 if *id { "Argon2id" } else { "Argon2d" },
@@ -275,9 +279,7 @@ impl Kdf {
                 seed: d.get_bytes("S").ok_or(Error::BadHeader("AES-KDF seed"))?.to_vec(),
             },
             KDF_ARGON2D | KDF_ARGON2ID => {
-                if d.get_bytes("K").is_some_and(|k| !k.is_empty())
-                    || d.get_bytes("A").is_some_and(|a| !a.is_empty())
-                {
+                if d.get_bytes("K").is_some_and(|k| !k.is_empty()) || d.get_bytes("A").is_some_and(|a| !a.is_empty()) {
                     return Err(Error::Unsupported("Argon2 secret/associated data"));
                 }
                 Kdf::Argon2 {
@@ -304,7 +306,14 @@ impl Kdf {
                 d.set_u64("R", *rounds);
                 d.set_bytes("S", seed.clone());
             }
-            Kdf::Argon2 { id, salt, memory, iterations, parallelism, version } => {
+            Kdf::Argon2 {
+                id,
+                salt,
+                memory,
+                iterations,
+                parallelism,
+                version,
+            } => {
                 let u = if *id { KDF_ARGON2ID } else { KDF_ARGON2D };
                 d.set_bytes("$UUID", u.as_bytes().to_vec());
                 d.set_bytes("S", salt.clone());
@@ -328,7 +337,14 @@ impl Kdf {
                     return Err(Error::KdfBounds("AES-KDF rounds"));
                 }
             }
-            Kdf::Argon2 { salt, memory, iterations, parallelism, version, .. } => {
+            Kdf::Argon2 {
+                salt,
+                memory,
+                iterations,
+                parallelism,
+                version,
+                ..
+            } => {
                 if salt.len() < 8 || salt.len() > 64 {
                     return Err(Error::KdfBounds("Argon2 salt length"));
                 }
@@ -365,8 +381,19 @@ impl Kdf {
                 }
                 Ok(sha256(&[&buf[..]]))
             }
-            Kdf::Argon2 { id, salt, memory, iterations, parallelism, version } => {
-                let algo = if *id { argon2::Algorithm::Argon2id } else { argon2::Algorithm::Argon2d };
+            Kdf::Argon2 {
+                id,
+                salt,
+                memory,
+                iterations,
+                parallelism,
+                version,
+            } => {
+                let algo = if *id {
+                    argon2::Algorithm::Argon2id
+                } else {
+                    argon2::Algorithm::Argon2d
+                };
                 let ver = if *version == 0x10 {
                     argon2::Version::V0x10
                 } else {
@@ -417,8 +444,7 @@ impl InnerStream {
             INNER_SALSA20 => {
                 let k = sha256(&[key]);
                 const IV: [u8; 8] = [0xE8, 0x30, 0x09, 0x4B, 0x97, 0x20, 0x5D, 0x2A];
-                let c = salsa20::Salsa20::new_from_slices(&k[..], &IV)
-                    .map_err(|_| Error::Crypto("salsa init"))?;
+                let c = salsa20::Salsa20::new_from_slices(&k[..], &IV).map_err(|_| Error::Crypto("salsa init"))?;
                 Ok(InnerStream::Salsa20(Box::new(c)))
             }
             INNER_CHACHA20 => {
@@ -455,7 +481,9 @@ mod tests {
         let key = [7u8; 32];
         for c in [Cipher::Aes256, Cipher::ChaCha20, Cipher::Twofish] {
             let iv = c.random_iv();
-            let ct = c.encrypt(&key, &iv, b"hello world, this is longer than a block").unwrap();
+            let ct = c
+                .encrypt(&key, &iv, b"hello world, this is longer than a block")
+                .unwrap();
             let pt = c.decrypt(&key, &iv, &ct).unwrap();
             assert_eq!(&pt[..], b"hello world, this is longer than a block");
         }

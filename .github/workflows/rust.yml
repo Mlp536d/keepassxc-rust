@@ -1,0 +1,166 @@
+name: Rust rewrite
+
+on:
+  push:
+    branches: [develop, rust-rewrite]
+    tags: ["rust-v*"]
+    paths: ["rust/**", "share/wordlists/**", "tests/data/**", ".github/workflows/rust.yml"]
+  pull_request:
+    paths: ["rust/**", ".github/workflows/rust.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+defaults:
+  run:
+    working-directory: rust
+
+jobs:
+  lint:
+    name: Format, clippy, supply chain
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { components: "rustfmt, clippy" }
+      - run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: rust/Cargo.toml
+          command: check advisories licenses bans sources
+
+  test:
+    name: Tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: dtolnay/rust-toolchain@stable
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev
+      - run: cargo test --workspace --locked
+
+  # ------------------------------------------------------------------ portable builds
+
+  linux-cli:
+    name: Linux CLI (static musl, any distribution)
+    needs: test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: x86_64-unknown-linux-musl }
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: cargo build --release --locked -p kpx-cli --target x86_64-unknown-linux-musl
+      - run: |
+          mkdir -p dist
+          cp target/x86_64-unknown-linux-musl/release/kpx dist/
+          file dist/kpx
+      - uses: actions/upload-artifact@v4
+        with: { name: kpx-linux-x86_64-static, path: rust/dist/ }
+
+  linux-gui:
+    name: Linux GUI (glibc 2.31+, Debian 11+, RHEL 9+, Arch)
+    needs: test
+    runs-on: ubuntu-24.04
+    # Built on an old glibc so the binary runs on every current distribution.
+    container: debian:bullseye
+    defaults:
+      run:
+        working-directory: rust
+        shell: bash
+    steps:
+      - run: apt-get update && apt-get install -y curl build-essential pkg-config libfontconfig1-dev libxkbcommon-dev git file
+        working-directory: /
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+        working-directory: /
+      - run: |
+          source "$HOME/.cargo/env"
+          cargo build --release --locked -p kpx-gui -p kpx-cli
+          mkdir -p dist/keepassxc-rust
+          cp target/release/keepassxc-rust target/release/kpx dist/keepassxc-rust/
+          cp README.md dist/keepassxc-rust/
+          tar -C dist -czf dist/keepassxc-rust-linux-x86_64.tar.gz keepassxc-rust
+      - uses: actions/upload-artifact@v4
+        with: { name: keepassxc-rust-linux-x86_64, path: rust/dist/keepassxc-rust-linux-x86_64.tar.gz }
+
+  windows:
+    name: Windows portable (zip, no installer)
+    needs: test
+    runs-on: windows-latest
+    env:
+      RUSTFLAGS: "-C target-feature=+crt-static"
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release --locked -p kpx-gui -p kpx-cli
+      - shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/keepassxc-rust | Out-Null
+          Copy-Item target/release/keepassxc-rust.exe, target/release/kpx.exe, README.md dist/keepassxc-rust/
+          Compress-Archive -Path dist/keepassxc-rust -DestinationPath dist/keepassxc-rust-windows-x86_64.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: keepassxc-rust-windows-x86_64, path: rust/dist/keepassxc-rust-windows-x86_64.zip }
+
+  macos:
+    name: macOS universal (.app)
+    needs: test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: "aarch64-apple-darwin, x86_64-apple-darwin" }
+      - run: |
+          for t in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --release --locked -p kpx-gui -p kpx-cli --target $t
+          done
+          APP=dist/KeePassXC-Rust.app
+          mkdir -p $APP/Contents/MacOS $APP/Contents/Resources
+          lipo -create -output $APP/Contents/MacOS/keepassxc-rust \
+            target/aarch64-apple-darwin/release/keepassxc-rust target/x86_64-apple-darwin/release/keepassxc-rust
+          lipo -create -output dist/kpx \
+            target/aarch64-apple-darwin/release/kpx target/x86_64-apple-darwin/release/kpx
+          cp packaging/macos/Info.plist $APP/Contents/
+          # Ad-hoc signature (required on Apple Silicon). Notarisation needs an Apple Developer ID.
+          codesign --force --deep --sign - $APP
+          codesign --force --sign - dist/kpx
+          cd dist && zip -r -y keepassxc-rust-macos-universal.zip KeePassXC-Rust.app kpx
+      - uses: actions/upload-artifact@v4
+        with: { name: keepassxc-rust-macos-universal, path: rust/dist/keepassxc-rust-macos-universal.zip }
+
+  release:
+    name: GitHub release
+    if: startsWith(github.ref, 'refs/tags/rust-v')
+    needs: [lint, linux-cli, linux-gui, windows, macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: artifacts, merge-multiple: true }
+      - run: |
+          cd artifacts && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          prerelease: true

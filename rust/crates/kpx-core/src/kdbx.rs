@@ -64,7 +64,10 @@ impl<'a> Cursor<'a> {
     }
     fn take(&mut self, n: usize) -> Result<&'a [u8]> {
         let end = self.pos.checked_add(n).ok_or(Error::Corrupted("length overflow"))?;
-        let s = self.data.get(self.pos..end).ok_or(Error::Corrupted("unexpected end of file"))?;
+        let s = self
+            .data
+            .get(self.pos..end)
+            .ok_or(Error::Corrupted("unexpected end of file"))?;
         self.pos = end;
         Ok(s)
     }
@@ -116,7 +119,11 @@ fn read_header(c: &mut Cursor<'_>, major: u16) -> Result<OuterHeader> {
     let mut h = OuterHeader::default();
     loop {
         let id = c.u8()?;
-        let len = if major >= 4 { c.u32()? as usize } else { c.u16()? as usize };
+        let len = if major >= 4 {
+            c.u32()? as usize
+        } else {
+            c.u16()? as usize
+        };
         if len > MAX_HEADER_FIELD {
             return Err(Error::BadHeader("header field too large"));
         }
@@ -150,7 +157,9 @@ fn read_header(c: &mut Cursor<'_>, major: u16) -> Result<OuterHeader> {
 
 fn gunzip(data: &[u8]) -> Result<SecretBytes> {
     let mut out = Zeroizing::new(Vec::new());
-    flate2::read::GzDecoder::new(data).take(MAX_PAYLOAD + 1).read_to_end(&mut out)?;
+    flate2::read::GzDecoder::new(data)
+        .take(MAX_PAYLOAD + 1)
+        .read_to_end(&mut out)?;
     if out.len() as u64 > MAX_PAYLOAD {
         return Err(Error::Corrupted("payload too large"));
     }
@@ -178,7 +187,9 @@ pub fn probe_version(data: &[u8]) -> Result<(u16, u16)> {
         return Err(Error::BadSignature);
     }
     if s2 == SIG2_KDB {
-        return Err(Error::Unsupported("KeePass 1 (.kdb) format, import it with KeePassXC first"));
+        return Err(Error::Unsupported(
+            "KeePass 1 (.kdb) format, import it with KeePassXC first",
+        ));
     }
     if s2 != SIG2 {
         return Err(Error::BadSignature);
@@ -218,7 +229,10 @@ pub fn save(db: &Database, path: &Path, key: &CompositeKey) -> Result<()> {
         Some(p) if !p.as_os_str().is_empty() => p,
         _ => Path::new("."),
     };
-    let mut tmp = tempfile::Builder::new().prefix(".kpx-save-").suffix(".tmp").tempfile_in(dir)?;
+    let mut tmp = tempfile::Builder::new()
+        .prefix(".kpx-save-")
+        .suffix(".tmp")
+        .tempfile_in(dir)?;
     tmp.write_all(&bytes)?;
     tmp.as_file().sync_all()?;
     tmp.persist(path).map_err(|e| Error::Io(e.error))?;
@@ -381,13 +395,20 @@ pub fn write(db: &Database, key: &CompositeKey) -> Result<Vec<u8>> {
     push_field(&mut payload, inner::END, &[]);
     payload.extend_from_slice(&xml_bytes);
 
-    let plain: SecretBytes = if s.compression { Zeroizing::new(gzip(&payload)?) } else { payload };
+    let plain: SecretBytes = if s.compression {
+        Zeroizing::new(gzip(&payload)?)
+    } else {
+        payload
+    };
     let ciphertext = s.cipher.encrypt(&enc_key, &iv, &plain)?;
 
     let chunks = ciphertext.chunks(BLOCK_SIZE).chain(std::iter::once(&[][..]));
     for (index, block) in (0u64..).zip(chunks) {
         let len = (block.len() as i32).to_le_bytes();
-        let mac = hmac_sha256(&block_hmac_key(index, &hmac_base)[..], &[&index.to_le_bytes(), &len, block])?;
+        let mac = hmac_sha256(
+            &block_hmac_key(index, &hmac_base)[..],
+            &[&index.to_le_bytes(), &len, block],
+        )?;
         out.extend_from_slice(&mac);
         out.extend_from_slice(&len);
         out.extend_from_slice(block);
@@ -412,7 +433,10 @@ fn read_v3(data: &[u8], key: &CompositeKey, major: u16) -> Result<Database> {
     let h = read_header(&mut c, major)?;
     let header_bytes = data.get(..c.pos).ok_or(Error::Corrupted("header"))?;
     let cipher = Cipher::from_uuid(&h.cipher.ok_or(Error::BadHeader("missing cipher"))?)?;
-    let kdf = Kdf::Aes { rounds: h.transform_rounds, seed: h.transform_seed.clone() };
+    let kdf = Kdf::Aes {
+        rounds: h.transform_rounds,
+        seed: h.transform_seed.clone(),
+    };
     if h.stream_start_bytes.len() != 32 {
         return Err(Error::BadHeader("stream start bytes"));
     }

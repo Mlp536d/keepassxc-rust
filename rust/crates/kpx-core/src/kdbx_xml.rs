@@ -65,7 +65,10 @@ fn fmt_uuid(u: &Uuid) -> String {
 }
 
 fn parse_num<T: std::str::FromStr>(n: &Node) -> Result<T> {
-    n.text.trim().parse().map_err(|_| bad(&format!("invalid number in <{}>", n.name)))
+    n.text
+        .trim()
+        .parse()
+        .map_err(|_| bad(&format!("invalid number in <{}>", n.name)))
 }
 
 /// Accepts both KDBX 4 binary times and ISO 8601 strings.
@@ -158,7 +161,11 @@ impl<'a> XmlReader<'a> {
                 _ => {}
             }
         }
-        Ok((meta.unwrap_or_default(), group.ok_or_else(|| bad("missing root group"))?, deleted))
+        Ok((
+            meta.unwrap_or_default(),
+            group.ok_or_else(|| bad("missing root group"))?,
+            deleted,
+        ))
     }
 
     fn custom_data(n: &Node) -> Result<Vec<CustomDataItem>> {
@@ -176,7 +183,10 @@ impl<'a> XmlReader<'a> {
     }
 
     fn meta(&mut self, n: &Node) -> Result<Meta> {
-        let mut m = Meta { settings_changed: None, ..Meta::default() };
+        let mut m = Meta {
+            settings_changed: None,
+            ..Meta::default()
+        };
         for c in &n.children {
             let t = || c.text.to_string();
             match c.name.as_str() {
@@ -251,7 +261,9 @@ impl<'a> XmlReader<'a> {
             }
             if b.get_attr("Compressed").is_some_and(|v| v.eq_ignore_ascii_case("true")) {
                 let mut out = Zeroizing::new(Vec::new());
-                flate2::read::GzDecoder::new(&data[..]).take(MAX_BINARY + 1).read_to_end(&mut out)?;
+                flate2::read::GzDecoder::new(&data[..])
+                    .take(MAX_BINARY + 1)
+                    .read_to_end(&mut out)?;
                 if out.len() as u64 > MAX_BINARY {
                     return Err(bad("attachment too large"));
                 }
@@ -326,9 +338,11 @@ impl<'a> XmlReader<'a> {
                     let key = c.find("Key").map(|k| k.text.to_string()).unwrap_or_default();
                     let (value, protected) = match c.find("Value") {
                         Some(v) if Self::is_protected(v) => (self.unprotect(v)?, true),
-                        Some(v) => (SecretString::new(v.text.to_string()), v
-                            .get_attr("ProtectInMemory")
-                            .is_some_and(|x| x.eq_ignore_ascii_case("true"))),
+                        Some(v) => (
+                            SecretString::new(v.text.to_string()),
+                            v.get_attr("ProtectInMemory")
+                                .is_some_and(|x| x.eq_ignore_ascii_case("true")),
+                        ),
                         None => (SecretString::default(), false),
                     };
                     e.fields.retain(|f| f.key != key);
@@ -338,7 +352,11 @@ impl<'a> XmlReader<'a> {
                     let name = c.find("Key").map(|k| k.text.to_string()).unwrap_or_default();
                     if let Some(v) = c.find("Value") {
                         let binary = match v.get_attr("Ref") {
-                            Some(r) => self.pool.get(r).cloned().ok_or_else(|| bad("dangling attachment reference"))?,
+                            Some(r) => self
+                                .pool
+                                .get(r)
+                                .cloned()
+                                .ok_or_else(|| bad("dangling attachment reference"))?,
                             None => {
                                 let mut data = Zeroizing::new(B64.decode(v.text.trim()).map_err(|_| bad("binary"))?);
                                 let protected = Self::is_protected(v);
@@ -407,7 +425,12 @@ pub(crate) struct XmlWriter<'a> {
 
 impl<'a> XmlWriter<'a> {
     pub(crate) fn new(stream: &'a mut InnerStream, protection: MemoryProtection) -> Self {
-        Self { stream, pool: vec![], index: HashMap::new(), protection }
+        Self {
+            stream,
+            pool: vec![],
+            index: HashMap::new(),
+            protection,
+        }
     }
 
     fn protect(&mut self, s: &str) -> String {
@@ -439,13 +462,17 @@ impl<'a> XmlWriter<'a> {
                     .child(Node::text("DeletionTime", fmt_time(&d.deletion_time))),
             );
         }
-        Ok(Node::new("KeePassFile").child(meta).child(Node::new("Root").child(group).child(deleted)))
+        Ok(Node::new("KeePassFile")
+            .child(meta)
+            .child(Node::new("Root").child(group).child(deleted)))
     }
 
     fn custom_data(items: &[CustomDataItem]) -> Node {
         let mut n = Node::new("CustomData");
         for i in items {
-            let mut item = Node::new("Item").child(Node::text("Key", &i.key)).child(Node::text("Value", &i.value));
+            let mut item = Node::new("Item")
+                .child(Node::text("Key", &i.key))
+                .child(Node::text("Value", &i.value));
             if let Some(t) = &i.last_modified {
                 item.children.push(Node::text("LastModificationTime", fmt_time(t)));
             }
@@ -474,14 +501,26 @@ impl<'a> XmlWriter<'a> {
             .child(Node::text("DatabaseName", &m.name))
             .child(Node::text("DatabaseNameChanged", fmt_time(&m.name_changed)))
             .child(Node::text("DatabaseDescription", &m.description))
-            .child(Node::text("DatabaseDescriptionChanged", fmt_time(&m.description_changed)))
+            .child(Node::text(
+                "DatabaseDescriptionChanged",
+                fmt_time(&m.description_changed),
+            ))
             .child(Node::text("DefaultUserName", &m.default_username))
-            .child(Node::text("DefaultUserNameChanged", fmt_time(&m.default_username_changed)))
-            .child(Node::text("MaintenanceHistoryDays", m.maintenance_history_days.to_string()))
+            .child(Node::text(
+                "DefaultUserNameChanged",
+                fmt_time(&m.default_username_changed),
+            ))
+            .child(Node::text(
+                "MaintenanceHistoryDays",
+                m.maintenance_history_days.to_string(),
+            ))
             .child(Node::text("Color", &m.color))
             .child(Node::text("MasterKeyChanged", fmt_time(&m.master_key_changed)))
             .child(Node::text("MasterKeyChangeRec", m.master_key_change_rec.to_string()))
-            .child(Node::text("MasterKeyChangeForce", m.master_key_change_force.to_string()))
+            .child(Node::text(
+                "MasterKeyChangeForce",
+                m.master_key_change_force.to_string(),
+            ))
             .child(
                 Node::new("MemoryProtection")
                     .child(Node::text("ProtectTitle", fmt_bool(mp.title)))
@@ -495,7 +534,10 @@ impl<'a> XmlWriter<'a> {
             .child(Node::text("RecycleBinUUID", fmt_uuid(&m.recycle_bin)))
             .child(Node::text("RecycleBinChanged", fmt_time(&m.recycle_bin_changed)))
             .child(Node::text("EntryTemplatesGroup", fmt_uuid(&m.entry_templates_group)))
-            .child(Node::text("EntryTemplatesGroupChanged", fmt_time(&m.entry_templates_group_changed)))
+            .child(Node::text(
+                "EntryTemplatesGroupChanged",
+                fmt_time(&m.entry_templates_group_changed),
+            ))
             .child(Node::text("HistoryMaxItems", m.history_max_items.to_string()))
             .child(Node::text("HistoryMaxSize", m.history_max_size.to_string()))
             .child(Node::text("LastSelectedGroup", fmt_uuid(&m.last_selected_group)))
@@ -530,10 +572,14 @@ impl<'a> XmlWriter<'a> {
         }
         n.children.push(Self::times(&g.times));
         n.children.push(Node::text("IsExpanded", fmt_bool(g.is_expanded)));
-        n.children.push(Node::text("DefaultAutoTypeSequence", &g.default_autotype_sequence));
-        n.children.push(Node::text("EnableAutoType", fmt_opt_bool(g.enable_autotype)));
-        n.children.push(Node::text("EnableSearching", fmt_opt_bool(g.enable_searching)));
-        n.children.push(Node::text("LastTopVisibleEntry", fmt_uuid(&g.last_top_visible_entry)));
+        n.children
+            .push(Node::text("DefaultAutoTypeSequence", &g.default_autotype_sequence));
+        n.children
+            .push(Node::text("EnableAutoType", fmt_opt_bool(g.enable_autotype)));
+        n.children
+            .push(Node::text("EnableSearching", fmt_opt_bool(g.enable_searching)));
+        n.children
+            .push(Node::text("LastTopVisibleEntry", fmt_uuid(&g.last_top_visible_entry)));
         if !g.tags.is_empty() {
             n.children.push(Node::text("Tags", &g.tags));
         }
@@ -589,7 +635,8 @@ impl<'a> XmlWriter<'a> {
             } else {
                 Node::text("Value", f.value.expose())
             };
-            n.children.push(Node::new("String").child(Node::text("Key", &f.key)).child(value));
+            n.children
+                .push(Node::new("String").child(Node::text("Key", &f.key)).child(value));
         }
         for a in &e.attachments {
             let r = self.binary_ref(&a.binary);

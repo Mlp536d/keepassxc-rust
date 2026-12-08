@@ -1,0 +1,428 @@
+// KeePassXC-Rust - main window.
+// Secrets are never pushed into the UI unless the user asks to reveal or edit
+// them: copy actions are handled on the Rust side from the in-memory model.
+
+import { Button, LineEdit, TextEdit, CheckBox, ScrollView, VerticalBox, HorizontalBox, Palette } from "std-widgets.slint";
+
+export struct GroupRow {
+    id: string,
+    name: string,
+    depth: int,
+    count: int,
+}
+
+export struct EntryRow {
+    id: string,
+    title: string,
+    username: string,
+    url: string,
+    expired: bool,
+}
+
+export struct EntryDetail {
+    title: string,
+    username: string,
+    url: string,
+    notes: string,
+    path: string,
+    modified: string,
+    history: int,
+    attachments: int,
+    extra: string,
+}
+
+component SectionTitle inherits Text {
+    font-size: 13px;
+    font-weight: 700;
+    color: Palette.foreground.with-alpha(0.7);
+}
+
+component Row inherits Rectangle {
+    in property <string> label;
+    in property <string> sub;
+    in property <int> indent;
+    in property <bool> selected;
+    in property <bool> warn;
+    callback clicked;
+    height: root.sub == "" ? 30px : 44px;
+    background: root.selected ? Palette.selection-background : (ta.has-hover ? Palette.alternate-background : transparent);
+    border-radius: 4px;
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+    VerticalLayout {
+        padding-left: 8px + root.indent * 16px;
+        padding-right: 8px;
+        alignment: center;
+        Text {
+            text: root.label;
+            overflow: elide;
+            color: root.selected ? Palette.selection-foreground : (root.warn ? #c0392b : Palette.foreground);
+            font-weight: root.sub == "" ? 400 : 600;
+        }
+        if root.sub != "": Text {
+            text: root.sub;
+            overflow: elide;
+            font-size: 11px;
+            color: (root.selected ? Palette.selection-foreground : Palette.foreground).with-alpha(0.65);
+        }
+    }
+}
+
+component CopyField {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> can-reveal: false;
+    in property <bool> revealed: false;
+    callback copy;
+    callback reveal;
+    VerticalLayout {
+        spacing: 2px;
+        Text { text: root.label; font-size: 11px; color: Palette.foreground.with-alpha(0.6); }
+        HorizontalLayout {
+            spacing: 6px;
+            Text {
+                text: root.value == "" ? "-" : root.value;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+                wrap: no-wrap;
+            }
+            if root.can-reveal: Button {
+                text: root.revealed ? @tr("Masquer") : @tr("Afficher");
+                clicked => { root.reveal(); }
+            }
+            Button {
+                text: @tr("Copier");
+                clicked => { root.copy(); }
+            }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: root.locked ? "KeePassXC-Rust" : "KeePassXC-Rust - " + root.db-name + (root.dirty ? " *" : "");
+    preferred-width: 1100px;
+    preferred-height: 680px;
+    min-width: 720px;
+    min-height: 480px;
+    icon: @image-url("icon.png");
+
+    // ---------------------------------------------------------------- state
+    in-out property <bool> locked: true;
+    in-out property <bool> create-mode: false;
+    in-out property <string> db-path;
+    in-out property <string> keyfile-path;
+    in-out property <string> error;
+    in-out property <string> status;
+    in-out property <bool> busy: false;
+    in-out property <string> db-name;
+    in-out property <bool> dirty: false;
+
+    in property <[GroupRow]> groups;
+    in property <[EntryRow]> entries;
+    in-out property <int> current-group: 0;
+    in-out property <int> current-entry: -1;
+    in property <EntryDetail> detail;
+    in property <bool> has-entry: false;
+    in-out property <string> search-text;
+
+    // revealed password (only filled when the user asks)
+    in property <string> revealed-password;
+    in-out property <bool> reveal: false;
+
+    // edit form
+    in-out property <bool> editing: false;
+    in-out property <string> edit-title;
+    in-out property <string> edit-username;
+    in-out property <string> edit-password;
+    in-out property <string> edit-url;
+    in-out property <string> edit-notes;
+    in-out property <int> gen-length: 20;
+    in-out property <bool> gen-symbols: true;
+
+    // new group dialog
+    in-out property <bool> asking-group: false;
+    in-out property <string> new-group-name;
+
+    // ---------------------------------------------------------------- callbacks
+    callback browse-db();
+    callback browse-new-db();
+    callback browse-keyfile();
+    callback unlock(string);
+    callback create-db(string, string);
+    callback select-group(int);
+    callback select-entry(int);
+    callback search(string);
+    callback copy-field(string);
+    callback toggle-reveal();
+    callback new-entry();
+    callback begin-edit();
+    callback commit-edit();
+    callback cancel-edit();
+    callback delete-entry();
+    callback add-group(string);
+    callback delete-group();
+    callback generate() -> string;
+    callback save();
+    callback lock();
+    callback activity();
+
+    // ---------------------------------------------------------------- unlock screen
+    if root.locked: Rectangle {
+        background: Palette.background;
+        TouchArea { clicked => { root.activity(); } }
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                alignment: center;
+                VerticalBox {
+                    width: 460px;
+                    spacing: 10px;
+                    Image { source: @image-url("icon.png"); height: 72px; image-fit: contain; }
+                    Text {
+                        text: root.create-mode ? @tr("Nouvelle base de mots de passe") : @tr("Déverrouiller une base");
+                        font-size: 20px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                    }
+                    Text { text: @tr("Fichier de base (.kdbx)"); font-size: 12px; }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        LineEdit { text <=> root.db-path; placeholder-text: "/chemin/vers/coffre.kdbx"; }
+                        Button {
+                            text: @tr("Parcourir...");
+                            clicked => { if root.create-mode { root.browse-new-db(); } else { root.browse-db(); } }
+                        }
+                    }
+                    Text { text: @tr("Mot de passe maître"); font-size: 12px; }
+                    pw := LineEdit {
+                        input-type: password;
+                        placeholder-text: @tr("Mot de passe");
+                        accepted => {
+                            if !root.create-mode { root.unlock(pw.text); pw.text = ""; }
+                        }
+                    }
+                    if root.create-mode: Text { text: @tr("Confirmer le mot de passe"); font-size: 12px; }
+                    if root.create-mode: pw2 := LineEdit {
+                        input-type: password;
+                        placeholder-text: @tr("Confirmation");
+                        accepted => { root.create-db(pw.text, self.text); pw.text = ""; self.text = ""; }
+                    }
+                    Text { text: @tr("Fichier clé (facultatif)"); font-size: 12px; }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        LineEdit { text <=> root.keyfile-path; placeholder-text: @tr("aucun"); }
+                        Button { text: @tr("Parcourir..."); clicked => { root.browse-keyfile(); } }
+                    }
+                    if root.error != "": Text {
+                        text: root.error;
+                        color: #c0392b;
+                        wrap: word-wrap;
+                    }
+                    if root.busy: Text { text: @tr("Dérivation de la clé en cours..."); horizontal-alignment: center; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Button {
+                            text: root.create-mode ? @tr("Ouvrir une base existante") : @tr("Créer une nouvelle base");
+                            clicked => { root.create-mode = !root.create-mode; root.error = ""; }
+                        }
+                        Button {
+                            text: root.create-mode ? @tr("Créer") : @tr("Déverrouiller");
+                            primary: true;
+                            enabled: !root.busy;
+                            clicked => {
+                                if root.create-mode {
+                                    root.error = @tr("Saisissez la confirmation puis appuyez sur Entrée.");
+                                } else {
+                                    root.unlock(pw.text);
+                                    pw.text = "";
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- main screen
+    if !root.locked: VerticalLayout {
+        padding: 8px;
+        spacing: 8px;
+
+        // toolbar
+        HorizontalLayout {
+            spacing: 6px;
+            Button { text: @tr("+ Entrée"); clicked => { root.activity(); root.new-entry(); } }
+            Button { text: @tr("+ Groupe"); clicked => { root.activity(); root.asking-group = true; root.new-group-name = ""; } }
+            Button { text: @tr("Supprimer l'entrée"); enabled: root.has-entry; clicked => { root.activity(); root.delete-entry(); } }
+            Button { text: @tr("Supprimer le groupe"); enabled: root.current-group > 0 && root.search-text == ""; clicked => { root.activity(); root.delete-group(); } }
+            Rectangle { horizontal-stretch: 1; }
+            LineEdit {
+                width: 260px;
+                placeholder-text: @tr("Rechercher...");
+                text <=> root.search-text;
+                edited(t) => { root.activity(); root.search(t); }
+            }
+            Button { text: @tr("Enregistrer"); enabled: root.dirty; primary: root.dirty; clicked => { root.activity(); root.save(); } }
+            Button { text: @tr("Verrouiller"); clicked => { root.lock(); } }
+        }
+
+        if root.asking-group: HorizontalLayout {
+            spacing: 6px;
+            Text { text: @tr("Nom du nouveau groupe :"); vertical-alignment: center; }
+            ng := LineEdit {
+                text <=> root.new-group-name;
+                accepted => { root.add-group(self.text); root.asking-group = false; }
+            }
+            Button { text: @tr("Créer"); primary: true; clicked => { root.add-group(ng.text); root.asking-group = false; } }
+            Button { text: @tr("Annuler"); clicked => { root.asking-group = false; } }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            vertical-stretch: 1;
+
+            // groups
+            Rectangle {
+                width: 230px;
+                border-width: 1px;
+                border-color: Palette.border;
+                border-radius: 6px;
+                VerticalLayout {
+                    padding: 6px;
+                    SectionTitle { text: @tr("Groupes"); }
+                    ScrollView {
+                        VerticalLayout {
+                            alignment: start;
+                            for g[i] in root.groups: Row {
+                                label: g.name + (g.count > 0 ? "  (" + g.count + ")" : "");
+                                indent: g.depth;
+                                selected: i == root.current-group && root.search-text == "";
+                                clicked => { root.activity(); root.select-group(i); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // entries
+            Rectangle {
+                horizontal-stretch: 1;
+                border-width: 1px;
+                border-color: Palette.border;
+                border-radius: 6px;
+                VerticalLayout {
+                    padding: 6px;
+                    SectionTitle { text: root.search-text == "" ? @tr("Entrées") : @tr("Résultats de recherche"); }
+                    if root.entries.length == 0: Text {
+                        text: @tr("Aucune entrée");
+                        color: Palette.foreground.with-alpha(0.5);
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        vertical-stretch: 1;
+                    }
+                    ScrollView {
+                        VerticalLayout {
+                            alignment: start;
+                            for e[i] in root.entries: Row {
+                                label: e.title == "" ? @tr("(sans titre)") : e.title;
+                                sub: e.username + (e.url != "" ? "  -  " + e.url : "");
+                                warn: e.expired;
+                                selected: i == root.current-entry;
+                                clicked => { root.activity(); root.select-entry(i); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // detail / edit
+            Rectangle {
+                width: 380px;
+                border-width: 1px;
+                border-color: Palette.border;
+                border-radius: 6px;
+
+                if !root.has-entry && !root.editing: Text {
+                    text: @tr("Sélectionnez une entrée");
+                    color: Palette.foreground.with-alpha(0.5);
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                if root.has-entry && !root.editing: VerticalLayout {
+                    padding: 10px;
+                    spacing: 10px;
+                    Text { text: root.detail.title; font-size: 18px; font-weight: 700; overflow: elide; }
+                    Text { text: root.detail.path; font-size: 11px; color: Palette.foreground.with-alpha(0.6); overflow: elide; }
+                    CopyField { label: @tr("Utilisateur"); value: root.detail.username; copy => { root.activity(); root.copy-field("UserName"); } }
+                    CopyField {
+                        label: @tr("Mot de passe");
+                        value: root.reveal ? root.revealed-password : "••••••••••••";
+                        can-reveal: true;
+                        revealed: root.reveal;
+                        copy => { root.activity(); root.copy-field("Password"); }
+                        reveal => { root.activity(); root.toggle-reveal(); }
+                    }
+                    CopyField { label: @tr("URL"); value: root.detail.url; copy => { root.activity(); root.copy-field("URL"); } }
+                    Text { text: @tr("Notes"); font-size: 11px; color: Palette.foreground.with-alpha(0.6); }
+                    Text { text: root.detail.notes == "" ? "-" : root.detail.notes; wrap: word-wrap; vertical-stretch: 1; vertical-alignment: top; }
+                    if root.detail.extra != "": Text { text: root.detail.extra; font-size: 11px; wrap: word-wrap; color: Palette.foreground.with-alpha(0.7); }
+                    Text {
+                        text: @tr("Modifiée le {} - {} version(s) dans l'historique - {} pièce(s) jointe(s)", root.detail.modified, root.detail.history, root.detail.attachments);
+                        font-size: 11px;
+                        wrap: word-wrap;
+                        color: Palette.foreground.with-alpha(0.6);
+                    }
+                    Button { text: @tr("Modifier"); clicked => { root.activity(); root.begin-edit(); } }
+                }
+
+                if root.editing: VerticalLayout {
+                    padding: 10px;
+                    spacing: 6px;
+                    Text { text: @tr("Titre"); font-size: 11px; }
+                    LineEdit { text <=> root.edit-title; }
+                    Text { text: @tr("Utilisateur"); font-size: 11px; }
+                    LineEdit { text <=> root.edit-username; }
+                    Text { text: @tr("Mot de passe"); font-size: 11px; }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        LineEdit { text <=> root.edit-password; input-type: root.reveal ? text : password; }
+                        Button { text: root.reveal ? @tr("Masquer") : @tr("Afficher"); clicked => { root.reveal = !root.reveal; } }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Text { text: @tr("Longueur"); vertical-alignment: center; }
+                        LineEdit {
+                            width: 56px;
+                            text: root.gen-length;
+                            edited(t) => { root.gen-length = t.to-float(); }
+                        }
+                        CheckBox { text: @tr("Symboles"); checked <=> root.gen-symbols; }
+                        Button { text: @tr("Générer"); clicked => { root.activity(); root.edit-password = root.generate(); } }
+                    }
+                    Text { text: @tr("URL"); font-size: 11px; }
+                    LineEdit { text <=> root.edit-url; }
+                    Text { text: @tr("Notes"); font-size: 11px; }
+                    TextEdit { text <=> root.edit-notes; vertical-stretch: 1; wrap: word-wrap; }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: end;
+                        Button { text: @tr("Annuler"); clicked => { root.activity(); root.cancel-edit(); } }
+                        Button { text: @tr("Valider"); primary: true; clicked => { root.activity(); root.commit-edit(); } }
+                    }
+                }
+            }
+        }
+
+        // status bar
+        Text {
+            text: root.status;
+            font-size: 12px;
+            color: Palette.foreground.with-alpha(0.7);
+            overflow: elide;
+        }
+    }
+}

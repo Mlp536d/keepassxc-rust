@@ -40,8 +40,8 @@ pub mod variant;
 pub mod xml;
 
 pub use error::{Error, Result};
-pub use uuid;
 pub use model::{Database, Entry, Group};
+pub use uuid;
 
 /// Generator string written into saved databases.
 pub const GENERATOR: &str = "KeePassXC-Rust";

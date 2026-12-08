@@ -25,7 +25,11 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 #[derive(Parser)]
-#[command(name = "kpx", version, about = "Secure, portable KeePass (KDBX 4) command-line client")]
+#[command(
+    name = "kpx",
+    version,
+    about = "Secure, portable KeePass (KDBX 4) command-line client"
+)]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
@@ -276,7 +280,9 @@ fn prompt_secret(prompt: &str) -> Result<SecretString> {
     if !std::io::stdin().is_terminal() {
         return read_stdin_line();
     }
-    Ok(SecretString::new(rpassword::prompt_password(prompt).context("cannot read password from terminal")?))
+    Ok(SecretString::new(
+        rpassword::prompt_password(prompt).context("cannot read password from terminal")?,
+    ))
 }
 
 fn new_password(prompt: &str) -> Result<SecretString> {
@@ -328,17 +334,24 @@ fn save(db: &Database, u: &Unlock, key: &CompositeKey) -> Result<()> {
 fn split_path(path: &str) -> (String, String) {
     let t = path.trim_end_matches('/');
     match t.rfind('/') {
-        Some(i) => (t.get(..i).unwrap_or("").to_owned(), t.get(i + 1..).unwrap_or("").to_owned()),
+        Some(i) => (
+            t.get(..i).unwrap_or("").to_owned(),
+            t.get(i + 1..).unwrap_or("").to_owned(),
+        ),
         None => (String::new(), t.to_owned()),
     }
 }
 
 fn entry_id(db: &Database, path: &str) -> Result<Uuid> {
-    db.find_entry_path(path).map(|e| e.uuid).ok_or_else(|| anyhow!("entry not found: {path}"))
+    db.find_entry_path(path)
+        .map(|e| e.uuid)
+        .ok_or_else(|| anyhow!("entry not found: {path}"))
 }
 
 fn group_id(db: &Database, path: &str) -> Result<Uuid> {
-    db.find_group_path(path).map(|g| g.uuid).ok_or_else(|| anyhow!("group not found: {path}"))
+    db.find_group_path(path)
+        .map(|g| g.uuid)
+        .ok_or_else(|| anyhow!("group not found: {path}"))
 }
 
 fn entry_password(prompt: bool, generate: bool, gen: &GenOpts) -> Result<Option<SecretString>> {
@@ -363,11 +376,18 @@ fn print_entry(e: &Entry, show_protected: bool, attrs: &[String], attachments: b
         return;
     }
     for f in &e.fields {
-        let shown = if f.protected && !show_protected { "PROTECTED" } else { f.value.expose() };
+        let shown = if f.protected && !show_protected {
+            "PROTECTED"
+        } else {
+            f.value.expose()
+        };
         println!("{}: {}", f.key, shown);
     }
     if !e.tags.is_empty() {
         println!("Tags: {}", e.tags);
+    }
+    if !e.history.is_empty() {
+        println!("History: {} previous version(s)", e.history.len());
     }
     if e.times.expires {
         println!("Expires: {}", e.times.expiry.format("%Y-%m-%d %H:%M UTC"));
@@ -409,7 +429,15 @@ fn main() {
 fn run() -> Result<()> {
     let cli = Cli::parse();
     match cli.cmd {
-        Cmd::Create { database, name, key_file, generate_key_file, no_password, kdf_memory, kdf_iterations } => {
+        Cmd::Create {
+            database,
+            name,
+            key_file,
+            generate_key_file,
+            no_password,
+            kdf_memory,
+            kdf_iterations,
+        } => {
             if database.exists() {
                 bail!("{} already exists", database.display());
             }
@@ -459,14 +487,27 @@ fn run() -> Result<()> {
             });
             println!("Groups:      {groups}");
             println!("Entries:     {entries}");
-            println!("Recycle bin: {}", if db.meta.recycle_bin_enabled { "enabled" } else { "disabled" });
+            println!(
+                "Recycle bin: {}",
+                if db.meta.recycle_bin_enabled {
+                    "enabled"
+                } else {
+                    "disabled"
+                }
+            );
             if major < 4 {
                 println!("Note: this file will be upgraded to KDBX 4.1 with Argon2id on the next save.");
             }
         }
-        Cmd::Ls { unlock, group, recursive } => {
+        Cmd::Ls {
+            unlock,
+            group,
+            recursive,
+        } => {
             let (db, _) = open(&unlock)?;
-            let g = db.find_group_path(&group).ok_or_else(|| anyhow!("group not found: {group}"))?;
+            let g = db
+                .find_group_path(&group)
+                .ok_or_else(|| anyhow!("group not found: {group}"))?;
             fn list(g: &kpx_core::Group, indent: usize, recursive: bool) {
                 let pad = "  ".repeat(indent);
                 for c in &g.groups {
@@ -481,9 +522,17 @@ fn run() -> Result<()> {
             }
             list(g, 0, recursive);
         }
-        Cmd::Show { unlock, entry, show_protected, attributes, show_attachments } => {
+        Cmd::Show {
+            unlock,
+            entry,
+            show_protected,
+            attributes,
+            show_attachments,
+        } => {
             let (db, _) = open(&unlock)?;
-            let e = db.find_entry_path(&entry).ok_or_else(|| anyhow!("entry not found: {entry}"))?;
+            let e = db
+                .find_entry_path(&entry)
+                .ok_or_else(|| anyhow!("entry not found: {entry}"))?;
             print_entry(e, show_protected, &attributes, show_attachments);
         }
         Cmd::Search { unlock, term } => {
@@ -496,7 +545,16 @@ fn run() -> Result<()> {
                 println!("{}", db.entry_path(e.uuid).unwrap_or_default());
             }
         }
-        Cmd::Add { unlock, entry, username, url, notes, password_prompt, generate, gen } => {
+        Cmd::Add {
+            unlock,
+            entry,
+            username,
+            url,
+            notes,
+            password_prompt,
+            generate,
+            gen,
+        } => {
             let (mut db, key) = open(&unlock)?;
             let (dir, title) = split_path(&entry);
             if title.is_empty() {
@@ -508,7 +566,11 @@ fn run() -> Result<()> {
             let gid = group_id(&db, &dir)?;
             let mut e = Entry::new();
             e.set(fields::TITLE, &title, false);
-            e.set(fields::USERNAME, username.as_deref().unwrap_or(&db.meta.default_username.clone()), false);
+            e.set(
+                fields::USERNAME,
+                username.as_deref().unwrap_or(&db.meta.default_username.clone()),
+                false,
+            );
             e.set(fields::URL, url.as_deref().unwrap_or(""), false);
             e.set(fields::NOTES, notes.as_deref().unwrap_or(""), false);
             let pw = entry_password(password_prompt, generate, &gen)?;
@@ -519,7 +581,17 @@ fn run() -> Result<()> {
             save(&db, &unlock, &key)?;
             println!("Added {entry}");
         }
-        Cmd::Edit { unlock, entry, title, username, url, notes, password_prompt, generate, gen } => {
+        Cmd::Edit {
+            unlock,
+            entry,
+            title,
+            username,
+            url,
+            notes,
+            password_prompt,
+            generate,
+            gen,
+        } => {
             let (mut db, key) = open(&unlock)?;
             let id = entry_id(&db, &entry)?;
             let pw = entry_password(password_prompt, generate, &gen)?;
@@ -584,9 +656,16 @@ fn run() -> Result<()> {
             save(&db, &unlock, &key)?;
             println!("Moved {entry} to {group}");
         }
-        Cmd::Clip { unlock, entry, attribute, timeout } => {
+        Cmd::Clip {
+            unlock,
+            entry,
+            attribute,
+            timeout,
+        } => {
             let (db, _) = open(&unlock)?;
-            let e = db.find_entry_path(&entry).ok_or_else(|| anyhow!("entry not found: {entry}"))?;
+            let e = db
+                .find_entry_path(&entry)
+                .ok_or_else(|| anyhow!("entry not found: {entry}"))?;
             let f = e
                 .fields
                 .iter()
@@ -609,7 +688,11 @@ fn run() -> Result<()> {
                 eprintln!("({:.0} bits of entropy)", generator::passphrase_entropy_bits(words));
             }
         }
-        Cmd::ChangeKey { unlock, new_key_file, new_no_password } => {
+        Cmd::ChangeKey {
+            unlock,
+            new_key_file,
+            new_no_password,
+        } => {
             let (mut db, _) = open(&unlock)?;
             let mut key = CompositeKey::new();
             if !new_no_password {

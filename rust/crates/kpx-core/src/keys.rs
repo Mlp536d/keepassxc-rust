@@ -58,15 +58,24 @@ impl KeyFile {
         if data.len() == 32 {
             let mut k = Zeroizing::new([0u8; 32]);
             k.copy_from_slice(data);
-            return Ok(Self { key: k, kind: KeyFileKind::Binary32 });
+            return Ok(Self {
+                key: k,
+                kind: KeyFileKind::Binary32,
+            });
         }
         if data.len() == 64 {
             let mut k = Zeroizing::new([0u8; 32]);
             if hex::decode_to_slice(data, &mut k[..]).is_ok() {
-                return Ok(Self { key: k, kind: KeyFileKind::Hex64 });
+                return Ok(Self {
+                    key: k,
+                    kind: KeyFileKind::Hex64,
+                });
             }
         }
-        Ok(Self { key: sha256(&[data]), kind: KeyFileKind::Hashed })
+        Ok(Self {
+            key: sha256(&[data]),
+            kind: KeyFileKind::Hashed,
+        })
     }
 
     /// Kind of key file.
@@ -147,7 +156,11 @@ fn parse_xml_keyfile(data: &[u8]) -> Option<Result<(Key32, KeyFileKind)>> {
             Ok(Event::Eof) => break,
             Ok(_) => {}
             Err(_) => {
-                return if saw_root { Some(Err(Error::BadKeyFile("XML"))) } else { None };
+                return if saw_root {
+                    Some(Err(Error::BadKeyFile("XML")))
+                } else {
+                    None
+                };
             }
         }
     }
@@ -169,8 +182,7 @@ fn parse_xml_keyfile(data: &[u8]) -> Option<Result<(Key32, KeyFileKind)>> {
         };
         Some(Ok((key, KeyFileKind::XmlV1)))
     } else if version.starts_with("2.") {
-        let cleaned: Zeroizing<String> =
-            Zeroizing::new(data_text.chars().filter(|c| !c.is_whitespace()).collect());
+        let cleaned: Zeroizing<String> = Zeroizing::new(data_text.chars().filter(|c| !c.is_whitespace()).collect());
         let mut k = Zeroizing::new([0u8; 32]);
         if cleaned.len() != 64 || hex::decode_to_slice(cleaned.as_bytes(), &mut k[..]).is_err() {
             return Some(Err(Error::BadKeyFile("invalid hex key data")));

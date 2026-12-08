@@ -103,9 +103,7 @@ impl VariantDict {
                     b.copy_from_slice(val);
                     Variant::I64(i64::from_le_bytes(b))
                 }
-                0x18 => Variant::Str(
-                    String::from_utf8(val.to_vec()).map_err(|_| Error::BadHeader("variant string"))?,
-                ),
+                0x18 => Variant::Str(String::from_utf8(val.to_vec()).map_err(|_| Error::BadHeader("variant string"))?),
                 0x42 => Variant::Bytes(val.to_vec()),
                 _ => return Err(Error::BadHeader("unknown variant type")),
             };

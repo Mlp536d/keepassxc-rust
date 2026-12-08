@@ -11,7 +11,9 @@ use kpx_core::{kdbx, Database, Error};
 use std::path::PathBuf;
 
 fn data(name: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../tests/data").join(name)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../tests/data")
+        .join(name)
 }
 
 fn pw(p: &str) -> CompositeKey {
@@ -19,7 +21,14 @@ fn pw(p: &str) -> CompositeKey {
 }
 
 fn fast_kdf() -> Kdf {
-    Kdf::Argon2 { id: true, salt: vec![0; 32], memory: 1024 * 1024, iterations: 2, parallelism: 1, version: 0x13 }
+    Kdf::Argon2 {
+        id: true,
+        salt: vec![0; 32],
+        memory: 1024 * 1024,
+        iterations: 2,
+        parallelism: 1,
+        version: 0x13,
+    }
 }
 
 #[test]
@@ -45,7 +54,10 @@ fn wrong_password_is_rejected() {
         Err(Error::InvalidCredentials) => {}
         other => panic!("unexpected: {other:?}"),
     }
-    assert!(matches!(kdbx::open(&data("Format300.kdbx"), &pw("wrong")), Err(Error::InvalidCredentials)));
+    assert!(matches!(
+        kdbx::open(&data("Format300.kdbx"), &pw("wrong")),
+        Err(Error::InvalidCredentials)
+    ));
 }
 
 #[test]
@@ -73,7 +85,10 @@ fn protected_strings_kdbx3() {
 
 #[test]
 fn broken_header_hash_detected() {
-    assert!(matches!(kdbx::open(&data("BrokenHeaderHash.kdbx"), &pw("")), Err(Error::Corrupted(_))));
+    assert!(matches!(
+        kdbx::open(&data("BrokenHeaderHash.kdbx"), &pw("")),
+        Err(Error::Corrupted(_))
+    ));
 }
 
 #[test]
@@ -96,8 +111,8 @@ fn key_files() {
                 let kf = kf.unwrap_or_else(|e| panic!("{name}: {e}"));
                 assert_eq!(kf.kind(), kind, "{name}");
                 let key = CompositeKey::new().with_keyfile(kf);
-                let db = kdbx::open(&data(&format!("FileKey{name}.kdbx")), &key)
-                    .unwrap_or_else(|e| panic!("{name}: {e}"));
+                let db =
+                    kdbx::open(&data(&format!("FileKey{name}.kdbx")), &key).unwrap_or_else(|e| panic!("{name}: {e}"));
                 assert_eq!(db.meta.name, format!("FileKey{name} Database"));
             }
         }
@@ -161,7 +176,10 @@ fn roundtrip_all_ciphers() {
         assert_eq!(&e.attachments[0].binary.data[..], b"hello");
         assert_eq!(back.entry_path(id).unwrap(), "/Internet/Example <&> \"quoted\"");
 
-        assert!(matches!(kdbx::read(&bytes, &pw("nope")), Err(Error::InvalidCredentials)));
+        assert!(matches!(
+            kdbx::read(&bytes, &pw("nope")),
+            Err(Error::InvalidCredentials)
+        ));
     }
 }
 

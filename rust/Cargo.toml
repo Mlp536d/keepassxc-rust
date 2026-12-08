@@ -1,11 +1,11 @@
 [workspace]
 resolver = "2"
-members = ["crates/kpx-cli","crates/kpx-core"]
+members = ["crates/kpx-cli","crates/kpx-core", "crates/kpx-gui"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.95"
 license = "GPL-2.0-only OR GPL-3.0-only"
 repository = "https://github.com/Mlp536d/keepassxc-rust"
 

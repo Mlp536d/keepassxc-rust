@@ -123,7 +123,12 @@ pub struct AutoType {
 
 impl Default for AutoType {
     fn default() -> Self {
-        Self { enabled: true, obfuscation: 0, default_sequence: None, associations: vec![] }
+        Self {
+            enabled: true,
+            obfuscation: 0,
+            default_sequence: None,
+            associations: vec![],
+        }
     }
 }
 
@@ -210,7 +215,11 @@ impl Entry {
 
     /// Field value or empty string.
     pub fn get(&self, key: &str) -> &str {
-        self.fields.iter().find(|f| f.key == key).map(|f| f.value.expose()).unwrap_or("")
+        self.fields
+            .iter()
+            .find(|f| f.key == key)
+            .map(|f| f.value.expose())
+            .unwrap_or("")
     }
 
     /// Field, if present.
@@ -224,7 +233,11 @@ impl Entry {
             f.value = SecretString::from(value);
             f.protected = protected;
         } else {
-            self.fields.push(Field { key: key.to_owned(), value: SecretString::from(value), protected });
+            self.fields.push(Field {
+                key: key.to_owned(),
+                value: SecretString::from(value),
+                protected,
+            });
         }
     }
 
@@ -361,7 +374,10 @@ impl Group {
 
     /// Finds an entry by UUID.
     pub fn entry(&self, id: Uuid) -> Option<&Entry> {
-        self.entries.iter().find(|e| e.uuid == id).or_else(|| self.groups.iter().find_map(|g| g.entry(id)))
+        self.entries
+            .iter()
+            .find(|e| e.uuid == id)
+            .or_else(|| self.groups.iter().find_map(|g| g.entry(id)))
     }
 
     /// Finds an entry by UUID (mutable).
@@ -428,7 +444,13 @@ pub struct MemoryProtection {
 
 impl Default for MemoryProtection {
     fn default() -> Self {
-        Self { title: false, username: false, password: true, url: false, notes: false }
+        Self {
+            title: false,
+            username: false,
+            password: true,
+            url: false,
+            notes: false,
+        }
     }
 }
 
@@ -587,7 +609,10 @@ pub struct Database {
 impl Database {
     /// New empty database.
     pub fn new(name: &str) -> Self {
-        let meta = Meta { name: name.to_owned(), ..Meta::default() };
+        let meta = Meta {
+            name: name.to_owned(),
+            ..Meta::default()
+        };
         Self {
             settings: Settings::default(),
             meta,
@@ -657,7 +682,11 @@ impl Database {
         let parent = self.root.parent_of_entry(id)?;
         let (gp, _, _) = self.group_paths().into_iter().find(|(_, g, _)| g.uuid == parent)?;
         let e = self.root.entry(id)?;
-        Some(if gp == "/" { format!("/{}", e.title()) } else { format!("{gp}/{}", e.title()) })
+        Some(if gp == "/" {
+            format!("/{}", e.title())
+        } else {
+            format!("{gp}/{}", e.title())
+        })
     }
 
     /// Searches entries outside the recycle bin (and groups with searching disabled).
@@ -727,7 +756,9 @@ impl Database {
     /// Deletes an entry: moves it to the recycle bin, or removes it for good
     /// if it already is there or the bin is disabled.
     pub fn delete_entry(&mut self, id: Uuid) -> bool {
-        let Some(parent) = self.root.parent_of_entry(id) else { return false };
+        let Some(parent) = self.root.parent_of_entry(id) else {
+            return false;
+        };
         if self.meta.recycle_bin_enabled && !self.is_in_recycle_bin(parent) {
             let bin = self.ensure_recycle_bin();
             if let Some(mut e) = self.root.take_entry(id) {
@@ -738,7 +769,10 @@ impl Database {
                 }
             }
         } else if self.root.take_entry(id).is_some() {
-            self.deleted.push(DeletedObject { uuid: id, deletion_time: now() });
+            self.deleted.push(DeletedObject {
+                uuid: id,
+                deletion_time: now(),
+            });
         }
         true
     }
@@ -748,7 +782,9 @@ impl Database {
         if id == self.root.uuid {
             return false;
         }
-        let Some(parent) = self.root.parent_of_group(id) else { return false };
+        let Some(parent) = self.root.parent_of_group(id) else {
+            return false;
+        };
         if id != self.meta.recycle_bin && self.meta.recycle_bin_enabled && !self.is_in_recycle_bin(parent) {
             let bin = self.ensure_recycle_bin();
             if let Some(mut g) = self.root.take_group(id) {
@@ -762,7 +798,8 @@ impl Database {
             let mut ids = vec![];
             g.collect_uuids(&mut ids);
             let t = now();
-            self.deleted.extend(ids.into_iter().map(|uuid| DeletedObject { uuid, deletion_time: t }));
+            self.deleted
+                .extend(ids.into_iter().map(|uuid| DeletedObject { uuid, deletion_time: t }));
             if id == self.meta.recycle_bin {
                 self.meta.recycle_bin = Uuid::nil();
             }
