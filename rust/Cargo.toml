@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/kpx-core"]
+members = ["crates/kpx-cli","crates/kpx-core"]
 
 [workspace.package]
 version = "0.1.0"
