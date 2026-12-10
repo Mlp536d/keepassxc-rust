@@ -39,7 +39,11 @@ echo "== AppImage"
 TOOL_URL="https://github.com/AppImage/appimagetool/releases/download/1.9.0/appimagetool-x86_64.AppImage"
 TOOL_SHA256="46fdd785094c7f6e545b61afcfb0f3d98d8eab243f644b4b17698c01d06083d1"
 TOOL="$STAGE/appimagetool"
-curl -fsSL --retry 6 --retry-all-errors --retry-delay 5 -o "$TOOL" "$TOOL_URL"
+for attempt in 1 2 3 4 5 6; do
+    curl -fsSL -o "$TOOL" "$TOOL_URL" && break
+    [ "$attempt" = 6 ] && { echo "appimagetool download failed" >&2; exit 1; }
+    sleep $((attempt * 5))
+done
 echo "$TOOL_SHA256  $TOOL" | sha256sum -c -
 chmod +x "$TOOL"
 APPDIR="$STAGE/KeePassXC-Rust.AppDir"
