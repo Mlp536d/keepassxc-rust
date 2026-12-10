@@ -9,6 +9,8 @@ export struct GroupRow {
     name: string,
     depth: int,
     count: int,
+    // SVG path of the tree guide lines, in pixels of a 30 px high row
+    guides: string,
 }
 
 export struct EntryRow {
@@ -51,6 +53,8 @@ component Row inherits Rectangle {
     // highlighted while something is dragged over it.
     in property <bool> draggable: false;
     in property <bool> drop-hover: false;
+    // Tree guide lines (SVG path data in row pixels), drawn behind the label.
+    in property <string> guides;
     callback clicked;
     callback double-clicked;
     callback drag-move(length, length);
@@ -79,6 +83,19 @@ component Row inherits Rectangle {
                 root.drag-end();
             }
         }
+    }
+    if root.guides != "": Path {
+        x: 0;
+        y: 0;
+        width: root.indent * 16px + 24px;
+        height: 30px;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: root.indent * 16 + 24;
+        viewbox-height: 30;
+        commands: root.guides;
+        stroke: (root.selected ? Palette.selection-foreground : Palette.foreground).with-alpha(0.35);
+        stroke-width: 1px;
     }
     VerticalLayout {
         padding-left: 8px + root.indent * 16px;
@@ -182,6 +199,8 @@ export component AppWindow inherits Window {
     in-out property <bool> renaming-group: false;
     in-out property <string> rename-group-name;
     in-out property <bool> asking-export: false;
+    // closing the window with unsaved changes
+    in-out property <bool> asking-quit: false;
     // Confirmation field of the "new database" form (cleared right after use).
     property <string> confirm-password;
     in-out property <string> new-group-name;
@@ -241,6 +260,8 @@ export component AppWindow inherits Window {
     callback export-csv();
     callback generate() -> string;
     callback save();
+    callback quit-save();
+    callback quit-discard();
     callback lock();
     callback activity();
 
@@ -475,6 +496,7 @@ export component AppWindow inherits Window {
                             for g[i] in root.groups: Row {
                                 label: g.name + (g.count > 0 ? "  (" + g.count + ")" : "");
                                 indent: g.depth;
+                                guides: g.guides;
                                 selected: i == root.current-group && root.search-text == "";
                                 // Hit-test of the dragged pointer, limited to the visible part of the panel.
                                 property <bool> hit: root.dragging
@@ -725,6 +747,37 @@ export component AppWindow inherits Window {
             font-size: 12px;
             color: Palette.foreground.with-alpha(0.7);
             overflow: elide;
+        }
+    }
+
+    // "save before closing?" dialog, above everything else
+    if root.asking-quit && !root.locked: Rectangle {
+        background: #000000.with-alpha(0.45);
+        // swallows clicks on the window behind
+        TouchArea { }
+        Rectangle {
+            width: 440px;
+            height: quit-box.preferred-height;
+            background: Palette.background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 8px;
+            quit-box := VerticalLayout {
+                padding: 16px;
+                spacing: 12px;
+                Text { text: @tr("Enregistrer les modifications ?"); font-size: 16px; font-weight: 700; }
+                Text {
+                    text: @tr("La base « {} » contient des modifications non enregistrées. Voulez-vous les enregistrer avant de quitter ?", root.db-name);
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: end;
+                    Button { text: @tr("Annuler"); clicked => { root.asking-quit = false; } }
+                    Button { text: @tr("Ne pas enregistrer"); clicked => { root.quit-discard(); } }
+                    Button { text: @tr("Enregistrer"); primary: true; clicked => { root.quit-save(); } }
+                }
+            }
         }
     }
 

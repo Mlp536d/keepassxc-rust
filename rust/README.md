@@ -57,7 +57,10 @@ Le code C++ d'origine reste dans le dépôt comme référence ; ses bases de tes
 * **Verrouillage automatique** après 5 min d'inactivité dans l'interface ; les modifications non
   enregistrées sont sauvegardées d'abord, puis tous les secrets sont libérés.
 * **Aucun accès réseau, aucune télémétrie.** Pas de fichier de configuration : l'application est
-  réellement portable et ne laisse aucune trace hors de la base elle-même.
+  réellement portable. Seule exception, l'interface mémorise le chemin de la dernière base ouverte
+  dans `keepassxc-rust.recent`, à côté de l'exécutable (à côté du `.app` sous macOS). Ce fichier
+  ne contient que ce chemin, jamais de fichier clé ni de secret ; il suffit de le supprimer pour
+  l'oublier.
 * **Chaîne d'approvisionnement** : `cargo-deny` (vulnérabilités connues, licences, sources),
   `Cargo.lock` versionné, builds `--locked`.
 
