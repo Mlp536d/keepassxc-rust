@@ -20,7 +20,7 @@ chrono = { version = "0.4.45", default-features = false, features = ["std", "clo
 flate2 = "1.1.11"
 hex = "0.4.3"
 hmac = "0.12"
-quick-xml = "0.37"
+quick-xml = "0.42"
 rand = "0.8"
 salsa20 = { version = "0.10", features = ["zeroize"] }
 sha1 = "0.10"

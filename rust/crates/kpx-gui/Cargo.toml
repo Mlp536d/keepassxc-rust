@@ -33,3 +33,48 @@ slint-build = "1.19"
 [[bin]]
 name = "keepassxc-rust"
 path = "src/main.rs"
+
+# Embeds the icon and version information in the Windows .exe.
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+# ------------------------------------------------------------------ packages
+# .deb (cargo deb -p kpx-gui --no-build) - Debian 11+, Ubuntu 22.04+, Mint...
+[package.metadata.deb]
+name = "keepassxc-rust"
+maintainer = "Mlp536d <Mlp536d@users.noreply.github.com>"
+copyright = "KeePassXC Team and KeePassXC-Rust contributors"
+license-file = ["../../../LICENSE.GPL-3", "0"]
+extended-description = """\
+Secure-by-design rewrite of KeePassXC in Rust. Opens KeePassXC / KeePass 2 \
+databases (KDBX 3.1 and 4), TOTP codes, CSV import and export. Includes the \
+desktop application (keepassxc-rust) and the command-line client (kpx)."""
+section = "utils"
+priority = "optional"
+depends = "$auto, libfontconfig1, libxkbcommon0, libxkbcommon-x11-0"
+assets = [
+    ["target/release/keepassxc-rust", "usr/bin/", "755"],
+    ["target/release/kpx", "usr/bin/", "755"],
+    ["../../packaging/linux/keepassxc-rust.desktop", "usr/share/applications/", "644"],
+    ["ui/icon.png", "usr/share/icons/hicolor/256x256/apps/keepassxc-rust.png", "644"],
+    ["../../README.md", "usr/share/doc/keepassxc-rust/README.md", "644"],
+]
+
+# .rpm (cargo generate-rpm -p crates/kpx-gui) - Fedora, RHEL/Rocky/Alma 9+, openSUSE
+[package.metadata.generate-rpm]
+name = "keepassxc-rust"
+summary = "Secure, portable KeePass (KDBX 4) password manager"
+auto-req = "no"
+assets = [
+    { source = "target/release/keepassxc-rust", dest = "/usr/bin/keepassxc-rust", mode = "755" },
+    { source = "target/release/kpx", dest = "/usr/bin/kpx", mode = "755" },
+    { source = "../../packaging/linux/keepassxc-rust.desktop", dest = "/usr/share/applications/keepassxc-rust.desktop", mode = "644" },
+    { source = "ui/icon.png", dest = "/usr/share/icons/hicolor/256x256/apps/keepassxc-rust.png", mode = "644" },
+    { source = "../../README.md", dest = "/usr/share/doc/keepassxc-rust/README.md", mode = "644", doc = true },
+    { source = "../../../LICENSE.GPL-3", dest = "/usr/share/licenses/keepassxc-rust/LICENSE", mode = "644" },
+]
+
+[package.metadata.generate-rpm.requires]
+fontconfig = "*"
+libxkbcommon = "*"
+libxkbcommon-x11 = "*"

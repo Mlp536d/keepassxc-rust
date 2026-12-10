@@ -5,13 +5,34 @@
 //! * Text buffers are wiped on drop because they may contain secrets.
 
 use crate::error::{Error, Result};
-use quick_xml::events::{BytesDecl, BytesEnd, BytesStart, BytesText, Event};
+use quick_xml::events::{BytesDecl, BytesEnd, BytesRef, BytesStart, BytesText, Event};
 use zeroize::Zeroizing;
 
 /// Maximum nesting depth (groups can nest, but not thousands deep).
 pub const MAX_DEPTH: usize = 512;
 /// Maximum number of elements in one document.
 pub const MAX_ELEMENTS: usize = 20_000_000;
+
+/// Resolves an entity reference (`&amp;`, `&#x41;`...). Only the five
+/// predefined XML entities and character references are accepted: there is
+/// no DTD, so any other entity is an error (no entity expansion attacks).
+pub(crate) fn resolve_ref(r: &BytesRef<'_>) -> Result<char> {
+    if r.is_char_ref() {
+        return r
+            .resolve_char_ref()
+            .ok()
+            .flatten()
+            .ok_or_else(|| Error::BadXml("invalid character reference".into()));
+    }
+    match &**r {
+        "lt" => Ok('<'),
+        "gt" => Ok('>'),
+        "amp" => Ok('&'),
+        "apos" => Ok('\''),
+        "quot" => Ok('"'),
+        _ => Err(Error::BadXml("unknown entity (DTDs are not allowed)".into())),
+    }
+}
 
 /// One XML element.
 #[derive(Default, Clone)]
@@ -86,17 +107,13 @@ pub fn parse(data: &[u8]) -> Result<Node> {
     let mut buf = Zeroizing::new(Vec::new());
 
     let start = |e: &BytesStart<'_>| -> Result<Node> {
-        let name = std::str::from_utf8(e.name().as_ref())
-            .map_err(|_| Error::BadXml("tag not UTF-8".into()))?
-            .to_owned();
+        let name = e.name().as_ref().to_owned();
         let mut n = Node::new(&name);
         for a in e.attributes() {
             let a = a.map_err(|e| Error::BadXml(e.to_string()))?;
-            let k = std::str::from_utf8(a.key.as_ref())
-                .map_err(|_| Error::BadXml("attribute not UTF-8".into()))?
-                .to_owned();
+            let k = a.key.as_ref().to_owned();
             let v = a
-                .unescape_value()
+                .normalized_value(quick_xml::XmlVersion::Implicit1_0)
                 .map_err(|e| Error::BadXml(e.to_string()))?
                 .into_owned();
             n.attrs.push((k, v));
@@ -139,17 +156,25 @@ pub fn parse(data: &[u8]) -> Result<Node> {
             }
             Event::Text(t) => {
                 if let Some(cur) = stack.last_mut() {
-                    let s = t.unescape().map_err(|e| Error::BadXml(e.to_string()))?;
+                    // XML 1.0 end-of-line normalisation; entities arrive as
+                    // separate `GeneralRef` events.
+                    let s = t.xml10_content();
                     cur.text.push_str(&s);
                     if let std::borrow::Cow::Owned(mut o) = s {
                         zeroize::Zeroize::zeroize(&mut o);
                     }
                 }
             }
+            Event::GeneralRef(r) => {
+                let c = resolve_ref(&r)?;
+                if let Some(cur) = stack.last_mut() {
+                    cur.text.push(c);
+                }
+            }
             Event::CData(t) => {
                 if let Some(cur) = stack.last_mut() {
                     cur.text
-                        .push_str(std::str::from_utf8(&t).map_err(|_| Error::BadXml("CDATA not UTF-8".into()))?);
+                        .push_str(&t.xml10_content());
                 }
             }
             Event::DocType(_) => return Err(Error::BadXml("DTD not allowed".into())),
@@ -216,6 +241,14 @@ mod tests {
     fn rejects_doctype() {
         let x = br#"<?xml version="1.0"?><!DOCTYPE a [<!ENTITY e SYSTEM "file:///etc/passwd">]><a>&e;</a>"#;
         assert!(parse(x).is_err());
+    }
+
+    #[test]
+    fn entities() {
+        let p = parse(b"<a>x &amp; &#x41;&#66; &lt;y&gt; &quot;&apos;</a>").unwrap();
+        assert_eq!(p.text.as_str(), "x & AB <y> \"'");
+        assert!(parse(b"<a>&custom;</a>").is_err());
+        assert!(parse(b"<a>&#0;</a>").is_err());
     }
 
     #[test]

@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=KeePassXC-Rust
+GenericName=Password Manager
+GenericName[fr]=Gestionnaire de mots de passe
+Comment=Secure, portable KeePass (KDBX 4) password manager
+Comment[fr]=Gestionnaire de mots de passe KeePass (KDBX 4) sécurisé et portable
+Exec=keepassxc-rust %f
+Icon=keepassxc-rust
+Terminal=false
+Categories=Utility;Security;
+Keywords=password;passwords;keepass;kdbx;totp;security;mot de passe;
+MimeType=application/x-keepass2;
+StartupWMClass=keepassxc-rust

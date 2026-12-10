@@ -122,7 +122,7 @@ fn parse_xml_keyfile(data: &[u8]) -> Option<Result<(Key32, KeyFileKind)>> {
     loop {
         match r.read_event() {
             Ok(Event::Start(e)) => {
-                let name = String::from_utf8_lossy(e.name().as_ref()).into_owned();
+                let name = e.name().as_ref().to_owned();
                 if path.is_empty() {
                     if name != "KeyFile" {
                         return None;
@@ -131,8 +131,8 @@ fn parse_xml_keyfile(data: &[u8]) -> Option<Result<(Key32, KeyFileKind)>> {
                 }
                 if name == "Data" {
                     for a in e.attributes().flatten() {
-                        if a.key.as_ref() == b"Hash" {
-                            hash_attr = Some(String::from_utf8_lossy(&a.value).into_owned());
+                        if a.key.as_ref() == "Hash" {
+                            hash_attr = Some(a.value.to_string());
                         }
                     }
                 }
@@ -141,10 +141,14 @@ fn parse_xml_keyfile(data: &[u8]) -> Option<Result<(Key32, KeyFileKind)>> {
             Ok(Event::End(_)) => {
                 path.pop();
             }
-            Ok(Event::Text(t)) => {
-                let s = match t.unescape() {
-                    Ok(s) => s.into_owned(),
-                    Err(_) => return Some(Err(Error::BadKeyFile("XML"))),
+            Ok(ev @ (Event::Text(_) | Event::GeneralRef(_))) => {
+                let s = match ev {
+                    Event::Text(t) => t.xml10_content().into_owned(),
+                    Event::GeneralRef(r) => match crate::xml::resolve_ref(&r) {
+                        Ok(c) => c.to_string(),
+                        Err(_) => return Some(Err(Error::BadKeyFile("XML"))),
+                    },
+                    _ => String::new(),
                 };
                 let p: Vec<&str> = path.iter().map(String::as_str).collect();
                 match p.as_slice() {

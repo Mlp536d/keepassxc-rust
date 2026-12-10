@@ -5,6 +5,12 @@ all-features = false
 [advisories]
 version = 2
 yanked = "deny"
+# Exceptions must be justified and revisited at every release.
+ignore = [
+    # chrono is flagged *unmaintained* (no known vulnerability). It only
+    # formats/parses timestamps here. Planned replacement: jiff.
+    { id = "RUSTSEC-2026-0543", reason = "unmaintained, no vulnerability; migration to jiff planned" },
+]
 
 [licenses]
 version = 2

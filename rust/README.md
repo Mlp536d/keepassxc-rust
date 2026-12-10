@@ -85,18 +85,38 @@ Sous Linux, l'interface demande les en-têtes `fontconfig` et `xkbcommon` :
 `dnf install fontconfig-devel libxkbcommon-devel` (Fedora/RHEL),
 `pacman -S fontconfig libxkbcommon` (Arch).
 
-## Versions portables
+## Téléchargements et versions
 
-La CI GitHub (`.github/workflows/rust.yml`) produit à chaque tag `rust-v*` :
+Les versions prêtes à l'emploi sont publiées dans les
+[Releases GitHub](https://github.com/Mlp536d/keepassxc-rust/releases) :
 
-| Plateforme | Fichier | Remarques |
-|---|---|---|
-| Windows x64 | `keepassxc-rust-windows-x86_64.zip` | Exécutables autonomes (CRT statique), sans installation |
-| macOS (Intel + Apple Silicon) | `keepassxc-rust-macos-universal.zip` | `KeePassXC-Rust.app` + `kpx` |
-| Linux x64 | `keepassxc-rust-linux-x86_64.tar.gz` | Interface + CLI, glibc 2.31+ : Debian 11+, Ubuntu 20.04+, RHEL/Rocky/Alma 9+, Fedora, Arch |
-| Linux x64 | `kpx` (artefact `kpx-linux-x86_64-static`) | CLI 100 % statique (musl), toutes distributions |
+| Système | Fichier |
+|---|---|
+| Windows 10/11 | `KeePassXC-Rust-<v>-windows-x64.exe` (portable, un seul fichier) ou `...-portable.zip` (avec `kpx.exe`) |
+| Debian 11+, Ubuntu 22.04+, Mint | `keepassxc-rust_<v>_amd64.deb` |
+| Fedora, RHEL/Rocky/Alma 9+, openSUSE | `keepassxc-rust-<v>-1.x86_64.rpm` |
+| Linux portable (toutes distributions) | `KeePassXC-Rust-<v>-x86_64.AppImage` ou `...-linux-x86_64.tar.gz` |
+| Linux, CLI seule | `kpx-<v>-linux-x86_64-static` (musl, aucune dépendance) |
+| macOS (si disponible) | `KeePassXC-Rust-<v>-macos-universal.zip` |
 
-Une somme de contrôle `SHA256SUMS` accompagne chaque publication.
+Chaque publication liste les empreintes SHA-256 des fichiers.
+
+### Publier une nouvelle version
+
+1. Changer `version` dans `rust/Cargo.toml` (par exemple `0.2.0`) et commiter.
+2. Créer et pousser le tag correspondant :
+   ```sh
+   git tag rust-v0.2.0
+   git push origin rust-v0.2.0
+   ```
+3. La CI (`.github/workflows/rust.yml`) vérifie le code, compile sur Windows et Linux
+   (et macOS si GitHub fournit une machine), fabrique tous les paquets et publie la
+   pré-version avec les notes de `packaging/RELEASE_NOTES.md`. Le tag doit
+   correspondre à la version, sinon la publication est refusée.
+
+Les paquets Linux se fabriquent aussi à la main :
+`cargo build --release -p kpx-gui -p kpx-cli && packaging/linux/build-packages.sh dist`
+(nécessite `cargo install cargo-deb cargo-generate-rpm`).
 
 ## Utiliser la ligne de commande
 
@@ -132,6 +152,7 @@ kpx export coffre.kdbx sauvegarde.csv           # EN CLAIR, fichier 0600
 
 1. ✅ Moteur KDBX, CLI, interface de base.
 2. ✅ Codes TOTP, import/export CSV. À venir : fusion/synchronisation de bases, import JSON Bitwarden et 1PUX.
+   Maintenance : remplacer `chrono` (non maintenu) par `jiff`.
 3. Vérification des mots de passe compromis (HIBP hors ligne), rapports de santé.
 4. Auto-type, intégration navigateur (protocole KeePassXC-Browser), agent SSH, Secret Service (Linux).
 5. YubiKey challenge-response, déverrouillage rapide (Windows Hello / Touch ID).
