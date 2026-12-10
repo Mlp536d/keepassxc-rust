@@ -766,6 +766,77 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
     let w = ui.as_weak();
+    ui.on_import_csv(move || {
+        let Some(ui) = w.upgrade() else { return };
+        let Some(path) = rfd::FileDialog::new().add_filter("CSV", &["csv", "txt"]).pick_file() else {
+            return;
+        };
+        let data = match std::fs::metadata(&path) {
+            Ok(m) if m.len() > kpx_core::csv::MAX_CSV_SIZE as u64 => {
+                ui.set_status(s("Fichier CSV trop volumineux."));
+                return;
+            }
+            _ => match std::fs::read(&path) {
+                Ok(d) => zeroize::Zeroizing::new(d),
+                Err(e) => {
+                    ui.set_status(s(&format!("Lecture impossible : {e}")));
+                    return;
+                }
+            },
+        };
+        let gi = ui.get_current_group();
+        let result = with(|st| {
+            let db = st.db.as_mut()?;
+            let gid = st.group_ids.get(gi as usize).copied().unwrap_or(db.root.uuid);
+            let gid = if db.is_in_recycle_bin(gid) { db.root.uuid } else { gid };
+            Some(kpx_core::csv::import(db, &data, gid))
+        });
+        match result {
+            Some(Ok(r)) => {
+                mark_dirty(&ui);
+                refresh_all(&ui);
+                let mut msg = format!(
+                    "Import {} : {} entrée(s), {} groupe(s) créé(s).",
+                    r.format, r.entries, r.groups
+                );
+                if !r.skipped.is_empty() {
+                    msg.push_str(&format!(" {} ligne(s) ignorée(s).", r.skipped.len()));
+                }
+                if r.invalid_totp > 0 {
+                    msg.push_str(&format!(" {} clé(s) TOTP non reconnue(s).", r.invalid_totp));
+                }
+                msg.push_str(" Pensez à enregistrer, puis à supprimer le fichier CSV.");
+                ui.set_status(s(&msg));
+            }
+            Some(Err(e)) => ui.set_status(s(&format!("Import impossible : {}", friendly(&e)))),
+            None => {}
+        }
+    });
+    let w = ui.as_weak();
+    ui.on_export_csv(move || {
+        let Some(ui) = w.upgrade() else { return };
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("CSV", &["csv"])
+            .set_file_name("export.csv")
+            .save_file()
+        else {
+            return;
+        };
+        let data = with(|st| {
+            st.db
+                .as_ref()
+                .map(|db| kpx_core::csv::export(db, &kpx_core::csv::ExportOptions::default()))
+        });
+        let Some(data) = data else { return };
+        match write_private(&path, data.as_bytes()) {
+            Ok(()) => ui.set_status(s(&format!(
+                "Exporté vers {} (EN CLAIR : supprimez ce fichier dès que possible).",
+                path.display()
+            ))),
+            Err(e) => ui.set_status(s(&format!("Export impossible : {e}"))),
+        }
+    });
+    let w = ui.as_weak();
     ui.on_generate(move || {
         let Some(ui) = w.upgrade() else {
             return SharedString::new();
@@ -852,4 +923,23 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
     r
+}
+
+/// Writes a file readable only by its owner on Unix, replacing any previous
+/// file (the save dialog already asked for confirmation).
+fn write_private(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    if path.exists() {
+        std::fs::remove_file(path)?;
+    }
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts.open(path)?;
+    f.write_all(data)?;
+    f.sync_all()
 }

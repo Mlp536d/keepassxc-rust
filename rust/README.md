@@ -23,6 +23,13 @@ Le code C++ d'origine reste dans le dépôt comme référence ; ses bases de tes
 * Fichiers clés : XML v1 et v2 (avec somme de contrôle), 32 octets bruts, 64 caractères hexadécimaux, tout autre fichier (haché).
 * Conservés à l'enregistrement : historique, pièces jointes, icônes personnalisées, auto-type,
   données personnalisées (y compris celles du navigateur KeePassXC), champs XML inconnus.
+* **Codes TOTP** : lus dans tous les formats existants (lien `otpauth://` de KeePassXC, KeeOTP,
+  ancien format `TOTP Seed`/`TOTP Settings`, champs `TimeOtp-*` de KeePass 2), SHA-1/256/512,
+  6 à 10 chiffres, codes Steam Guard. Écrits comme KeePassXC (champ `otp` protégé).
+* **Import CSV** : exports KeePassXC, Bitwarden, 1Password, Chrome/Edge/Brave, Firefox, LastPass
+  (et la plupart des CSV avec en-tête : Proton Pass, Dashlane, NordPass...). Séparateur `,` `;`
+  ou tabulation détecté automatiquement ; les colonnes inconnues deviennent des champs personnalisés.
+* **Export CSV** : format identique à KeePassXC (réimportable dans KeePassXC et dans cette version).
 * Non pris en charge pour l'instant : YubiKey (challenge-response), anciens fichiers KeePass 1 (`.kdb`).
 
 ## Modèle de sécurité
@@ -43,6 +50,10 @@ Le code C++ d'origine reste dans le dépôt comme référence ; ses bases de tes
 * **Mot de passe maître** jamais accepté en argument ni en variable d'environnement (visibles dans
   la liste des processus) : saisie sans écho, ou entrée standard pour les scripts.
 * **Presse-papiers** effacé après 10 s s'il contient toujours la valeur copiée.
+* **Export CSV** : confirmation obligatoire dans l'interface, fichier créé en `0600`, jamais
+  d'écrasement silencieux en ligne de commande, corbeille exclue par défaut. Option
+  `--spreadsheet-safe` contre l'injection de formules dans Excel/LibreOffice. Le lecteur CSV est
+  écrit spécialement pour effacer de la mémoire chaque valeur lue.
 * **Verrouillage automatique** après 5 min d'inactivité dans l'interface ; les modifications non
   enregistrées sont sauvegardées d'abord, puis tous les secrets sont libérés.
 * **Aucun accès réseau, aucune télémétrie.** Pas de fichier de configuration : l'application est
@@ -104,13 +115,24 @@ kpx generate -L 32 --exclude-similar
 kpx diceware -W 7
 kpx create coffre2.kdbx -k coffre2.keyx --generate-key-file   # mot de passe + fichier clé
 echo "$MDP" | kpx ls coffre.kdbx                # script : mot de passe sur l'entrée standard
+
+# Codes TOTP
+kpx totp-set coffre.kdbx /Internet/GitHub       # colle le lien otpauth:// ou la clé base32 (saisie masquée)
+kpx totp coffre.kdbx /Internet/GitHub           # affiche le code et sa durée de validité
+kpx totp -c coffre.kdbx /Internet/GitHub        # copie le code, effacé après 10 s
+kpx totp-set coffre.kdbx /Internet/GitHub --remove
+
+# Import / export CSV
+kpx import export-bitwarden.csv coffre.kdbx     # crée la base si elle n'existe pas
+kpx import export-chrome.csv coffre.kdbx -g /Chrome
+kpx export coffre.kdbx sauvegarde.csv           # EN CLAIR, fichier 0600
 ```
 
 ## Feuille de route
 
 1. ✅ Moteur KDBX, CLI, interface de base.
-2. Fusion/synchronisation de bases, import CSV/Bitwarden/1Password, export.
-3. TOTP, vérification des mots de passe compromis (HIBP hors ligne), rapports de santé.
+2. ✅ Codes TOTP, import/export CSV. À venir : fusion/synchronisation de bases, import JSON Bitwarden et 1PUX.
+3. Vérification des mots de passe compromis (HIBP hors ligne), rapports de santé.
 4. Auto-type, intégration navigateur (protocole KeePassXC-Browser), agent SSH, Secret Service (Linux).
 5. YubiKey challenge-response, déverrouillage rapide (Windows Hello / Touch ID).
 6. Traductions, accessibilité, `mlock` et protections mémoire.

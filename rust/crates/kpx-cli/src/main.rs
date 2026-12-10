@@ -296,6 +296,40 @@ enum Cmd {
         #[arg(long)]
         steam: bool,
     },
+    /// Export to CSV (KeePassXC layout). The file is PLAIN TEXT.
+    Export {
+        #[command(flatten)]
+        unlock: Unlock,
+        /// Output file (`-` for standard output).
+        output: PathBuf,
+        /// Prefix cells starting with = + - @ with ' so spreadsheets do not run
+        /// them as formulas (changes those values).
+        #[arg(long)]
+        spreadsheet_safe: bool,
+        /// Also export the recycle bin.
+        #[arg(long)]
+        include_recycle_bin: bool,
+        /// Overwrite the output file if it exists.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Import a CSV export (KeePassXC, Bitwarden, 1Password, Chrome, Firefox,
+    /// LastPass...). Creates the database if it does not exist.
+    Import {
+        /// CSV file to import.
+        csv: PathBuf,
+        /// Database file (created if missing).
+        database: PathBuf,
+        /// Group to import into, created if missing (default: root).
+        #[arg(short = 'g', long, default_value = "/")]
+        group: String,
+        /// Key file.
+        #[arg(short = 'k', long)]
+        key_file: Option<PathBuf>,
+        /// Do not ask for a password (key file only).
+        #[arg(long)]
+        no_password: bool,
+    },
     /// Change the master key.
     ChangeKey {
         #[command(flatten)]
@@ -801,6 +835,108 @@ fn run() -> Result<()> {
                 Some(t) => println!("TOTP set on {entry}. Current code: {}", t.generate()?.expose()),
                 None => println!("TOTP removed from {entry}."),
             }
+        }
+        Cmd::Export {
+            unlock,
+            output,
+            spreadsheet_safe,
+            include_recycle_bin,
+            force,
+        } => {
+            let (db, _) = open(&unlock)?;
+            let opts = kpx_core::csv::ExportOptions {
+                spreadsheet_safe,
+                include_recycle_bin,
+            };
+            let data = kpx_core::csv::export(&db, &opts);
+            if output.as_os_str() == "-" {
+                std::io::stdout().write_all(data.as_bytes())?;
+            } else {
+                if output.exists() {
+                    if !force {
+                        bail!("{} already exists (use --force to overwrite)", output.display());
+                    }
+                    std::fs::remove_file(&output)?;
+                }
+                write_private(&output, data.as_bytes())?;
+                let n = data.lines().count().saturating_sub(1);
+                eprintln!("Exported {n} entries to {}.", output.display());
+                eprintln!(
+                    "WARNING: this file contains all your passwords in PLAIN TEXT. Delete it securely after use."
+                );
+            }
+        }
+        Cmd::Import {
+            csv,
+            database,
+            group,
+            key_file,
+            no_password,
+        } => {
+            let meta = std::fs::metadata(&csv).with_context(|| format!("cannot read {}", csv.display()))?;
+            if meta.len() > kpx_core::csv::MAX_CSV_SIZE as u64 {
+                bail!("CSV file too large");
+            }
+            let data = zeroize::Zeroizing::new(std::fs::read(&csv)?);
+            let unlock = Unlock {
+                database: database.clone(),
+                key_file,
+                no_password,
+                password_stdin: false,
+            };
+            let (mut db, key) = if database.exists() {
+                let (db, key) = open(&unlock)?;
+                (db, key)
+            } else {
+                let mut key = CompositeKey::new();
+                if !no_password {
+                    key = key.with_password(new_password("New master password: ")?);
+                }
+                if let Some(k) = &unlock.key_file {
+                    key = key.with_keyfile(KeyFile::load(k)?);
+                }
+                if key.is_empty() {
+                    bail!("no password and no key file");
+                }
+                let name = database
+                    .file_stem()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                (Database::new(&name), key)
+            };
+            let mut target = db.root.uuid;
+            for part in group.split('/').filter(|p| !p.is_empty()) {
+                let existing = db
+                    .root
+                    .group(target)
+                    .and_then(|g| g.groups.iter().find(|c| c.name == part))
+                    .map(|g| g.uuid);
+                target = match existing {
+                    Some(id) => id,
+                    None => db
+                        .add_group(target, part)
+                        .ok_or_else(|| anyhow!("cannot create group {part}"))?,
+                };
+            }
+            let report = kpx_core::csv::import(&mut db, &data, target)?;
+            kdbx::save(&db, &database, &key)?;
+            println!(
+                "Imported {} entries ({} new groups) from a {} export into {}.",
+                report.entries,
+                report.groups,
+                report.format,
+                database.display()
+            );
+            if report.invalid_totp > 0 {
+                eprintln!(
+                    "{} TOTP value(s) could not be parsed; they were kept as raw 'otp' fields.",
+                    report.invalid_totp
+                );
+            }
+            for (line, why) in &report.skipped {
+                eprintln!("Skipped line {line}: {why}");
+            }
+            eprintln!("Remember to securely delete {} now that it is imported.", csv.display());
         }
         Cmd::ChangeKey {
             unlock,

@@ -29,6 +29,7 @@
 #![warn(missing_docs)]
 
 pub mod crypto;
+pub mod csv;
 pub mod error;
 pub mod generator;
 pub mod kdbx;

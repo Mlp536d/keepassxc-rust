@@ -149,6 +149,7 @@ export component AppWindow inherits Window {
 
     // new group dialog
     in-out property <bool> asking-group: false;
+    in-out property <bool> asking-export: false;
     // Confirmation field of the "new database" form (cleared right after use).
     property <string> confirm-password;
     in-out property <string> new-group-name;
@@ -172,6 +173,8 @@ export component AppWindow inherits Window {
     callback delete-entry();
     callback add-group(string);
     callback delete-group();
+    callback import-csv();
+    callback export-csv();
     callback generate() -> string;
     callback save();
     callback lock();
@@ -286,15 +289,34 @@ export component AppWindow inherits Window {
             Button { text: @tr("+ Groupe"); clicked => { root.activity(); root.asking-group = true; root.new-group-name = ""; } }
             Button { text: @tr("Supprimer l'entrée"); enabled: root.has-entry; clicked => { root.activity(); root.delete-entry(); } }
             Button { text: @tr("Supprimer le groupe"); enabled: root.current-group > 0 && root.search-text == ""; clicked => { root.activity(); root.delete-group(); } }
+            Button { text: @tr("Importer CSV"); clicked => { root.activity(); root.import-csv(); } }
+            Button { text: @tr("Exporter CSV"); clicked => { root.activity(); root.asking-export = true; } }
             Rectangle { horizontal-stretch: 1; }
             LineEdit {
-                width: 260px;
+                width: 200px;
                 placeholder-text: @tr("Rechercher...");
                 text <=> root.search-text;
                 edited(t) => { root.activity(); root.search(t); }
             }
             Button { text: @tr("Enregistrer"); enabled: root.dirty; primary: root.dirty; clicked => { root.activity(); root.save(); } }
             Button { text: @tr("Verrouiller"); clicked => { root.lock(); } }
+        }
+
+        if root.asking-export: Rectangle {
+            background: #c0392b.with-alpha(0.12);
+            border-radius: 6px;
+            HorizontalLayout {
+                padding: 8px;
+                spacing: 8px;
+                Text {
+                    text: @tr("Le fichier CSV contiendra TOUS vos mots de passe en clair, lisibles par n'importe qui. Supprimez-le dès que possible. Continuer ?");
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Button { text: @tr("Annuler"); clicked => { root.asking-export = false; } }
+                Button { text: @tr("Exporter en clair"); primary: true; clicked => { root.asking-export = false; root.export-csv(); } }
+            }
         }
 
         if root.asking-group: HorizontalLayout {
