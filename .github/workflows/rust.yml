@@ -55,10 +55,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-latest]
+        os: [ubuntu-24.04, windows-latest]
     runs-on: ${{ matrix.os }}
-    # GitHub's macOS runners are sometimes unavailable: do not block releases on them.
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     steps:
       - uses: actions/checkout@v5
         with: { persist-credentials: false }
@@ -132,9 +130,11 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: linux-cli, path: rust/dist/ }
 
+  # GitHub's macOS runners are sometimes unavailable: macOS is tested and built
+  # in a single job that nothing else depends on, so it never blocks a release.
   macos:
-    name: macOS universal (.app)
-    needs: test
+    name: macOS tests + universal (.app)
+    needs: lint
     runs-on: macos-latest
     continue-on-error: true
     steps:
@@ -142,6 +142,7 @@ jobs:
         with: { persist-credentials: false }
       - uses: dtolnay/rust-toolchain@stable
         with: { targets: "aarch64-apple-darwin, x86_64-apple-darwin" }
+      - run: cargo test --workspace --locked
       - run: |
           for t in aarch64-apple-darwin x86_64-apple-darwin; do
             cargo build --release --locked -p kpx-gui -p kpx-cli --target $t
