@@ -42,9 +42,14 @@ struct State {
     db: Option<Database>,
     key: Option<Arc<CompositeKey>>,
     path: PathBuf,
+    /// Groups of the tree, in display order (the recycle bin is not in it).
     group_ids: Vec<Uuid>,
-    entry_ids: Vec<Uuid>,
+    /// Rows of the middle list, in display order.
+    rows: Vec<Item>,
+    /// Selected entry.
     selected: Option<Uuid>,
+    /// Selected deleted group (recycle bin view).
+    bin_group: Option<Uuid>,
     /// `Some(None)` = editing a new entry, `Some(Some(id))` = editing `id`.
     editing: Option<Option<Uuid>>,
     /// TOTP value shown in the edit form when it opened (to detect changes).
@@ -53,6 +58,13 @@ struct State {
     last_activity: Option<Instant>,
     clipboard: Option<arboard::Clipboard>,
     clip_generation: u64,
+}
+
+/// A row of the middle list: an entry, or a deleted group in the recycle bin view.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Item {
+    Entry(Uuid),
+    Group(Uuid),
 }
 
 thread_local! {
@@ -90,13 +102,43 @@ fn fmt_local(t: &chrono::DateTime<chrono::Utc>) -> String {
 
 // ---------------------------------------------------------------- refresh
 
+/// Display path of a group, such as `Base/Mail/Pro` (as in the "Group" menu).
+fn group_label(db: &Database, id: Uuid) -> String {
+    db.group_paths()
+        .into_iter()
+        .find(|(_, g, _)| g.uuid == id)
+        .map(|(path, _, depth)| {
+            if depth == 0 {
+                db.root.name.clone()
+            } else {
+                format!("{}{path}", db.root.name)
+            }
+        })
+        .unwrap_or_default()
+}
+
+/// Where a recycled object would be restored (mirrors `Database::restore_entry`).
+fn restore_label(db: &Database, previous_parent: Option<Uuid>) -> String {
+    let to = previous_parent
+        .filter(|p| db.root.group(*p).is_some() && !db.is_in_recycle_bin(*p))
+        .unwrap_or(db.root.uuid);
+    group_label(db, to)
+}
+
 fn refresh_groups(ui: &AppWindow) {
     with(|st| {
         let Some(db) = &st.db else { return };
         let mut rows = vec![];
+        let mut paths = vec![];
         st.group_ids.clear();
-        for (_, g, depth) in db.group_paths() {
+        for (path, g, depth) in db.group_paths() {
+            // The recycle bin has its own place at the bottom of the panel.
+            if db.is_in_recycle_bin(g.uuid) {
+                continue;
+            }
             st.group_ids.push(g.uuid);
+            let rel = if depth == 0 { "" } else { path.as_str() };
+            paths.push(s(&format!("{}{rel}", db.root.name)));
             rows.push(GroupRow {
                 id: s(&g.uuid.to_string()),
                 name: s(&g.name),
@@ -104,41 +146,84 @@ fn refresh_groups(ui: &AppWindow) {
                 count: g.entries.len() as i32,
             });
         }
+        let bin = db.recycle_bin();
+        ui.set_has_bin(db.meta.recycle_bin_enabled || bin.is_some());
+        ui.set_bin_count(bin.map(|b| b.entries.len() + b.groups.len()).unwrap_or(0) as i32);
         ui.set_groups(ModelRc::new(VecModel::from(rows)));
+        ui.set_group_paths(ModelRc::new(VecModel::from(paths)));
         ui.set_db_name(s(&db.meta.name));
         ui.set_dirty(st.dirty);
     });
 }
 
+fn entry_row(e: &Entry, origin: String) -> EntryRow {
+    EntryRow {
+        id: s(&e.uuid.to_string()),
+        title: s(e.title()),
+        username: s(e.get(fields::USERNAME)),
+        url: s(e.get(fields::URL)),
+        expired: e.times.is_expired(),
+        is_group: false,
+        origin: s(&origin),
+    }
+}
+
 fn refresh_entries(ui: &AppWindow) {
     let term = ui.get_search_text().to_string();
     let gi = ui.get_current_group();
+    let bin_view = ui.get_bin_selected();
     with(|st| {
         let Some(db) = &st.db else { return };
-        let list: Vec<&Entry> = if term.trim().is_empty() {
-            let gid = st.group_ids.get(gi as usize).copied().unwrap_or(db.root.uuid);
-            db.root
-                .group(gid)
-                .map(|g| g.entries.iter().collect())
-                .unwrap_or_default()
+        let mut items = vec![];
+        let mut rows = vec![];
+        if !term.trim().is_empty() {
+            for e in db.search(term.trim()) {
+                items.push(Item::Entry(e.uuid));
+                rows.push(entry_row(e, String::new()));
+            }
+        } else if bin_view {
+            if let Some(bin) = db.recycle_bin() {
+                for g in &bin.groups {
+                    let mut n = 0;
+                    g.walk(&mut |c, _| n += c.entries.len());
+                    items.push(Item::Group(g.uuid));
+                    rows.push(EntryRow {
+                        id: s(&g.uuid.to_string()),
+                        title: s(&g.name),
+                        username: SharedString::new(),
+                        url: SharedString::new(),
+                        expired: false,
+                        is_group: true,
+                        origin: s(&format!(
+                            "{n} entrée(s)  -  origine : {}",
+                            restore_label(db, g.previous_parent)
+                        )),
+                    });
+                }
+                for e in &bin.entries {
+                    items.push(Item::Entry(e.uuid));
+                    rows.push(entry_row(
+                        e,
+                        format!("origine : {}", restore_label(db, e.previous_parent)),
+                    ));
+                }
+            }
         } else {
-            db.search(term.trim())
-        };
-        st.entry_ids = list.iter().map(|e| e.uuid).collect();
-        let rows: Vec<EntryRow> = list
-            .iter()
-            .map(|e| EntryRow {
-                id: s(&e.uuid.to_string()),
-                title: s(e.title()),
-                username: s(e.get(fields::USERNAME)),
-                url: s(e.get(fields::URL)),
-                expired: e.times.is_expired(),
-            })
-            .collect();
-        let pos = st.selected.and_then(|id| st.entry_ids.iter().position(|x| *x == id));
+            let gid = st.group_ids.get(gi as usize).copied().unwrap_or(db.root.uuid);
+            for e in db.root.group(gid).map(|g| g.entries.as_slice()).unwrap_or_default() {
+                items.push(Item::Entry(e.uuid));
+                rows.push(entry_row(e, String::new()));
+            }
+        }
+        let pos = items.iter().position(|it| match it {
+            Item::Entry(id) => st.selected == Some(*id),
+            Item::Group(id) => st.bin_group == Some(*id),
+        });
         if pos.is_none() {
             st.selected = None;
+            st.bin_group = None;
         }
+        st.rows = items;
         ui.set_entries(ModelRc::new(VecModel::from(rows)));
         ui.set_current_entry(pos.map(|p| p as i32).unwrap_or(-1));
     });
@@ -181,12 +266,49 @@ fn refresh_detail(ui: &AppWindow) {
                         s(&format!("Champs supplémentaires : {}", extra.join(", ")))
                     },
                 });
+                let gpos = db
+                    .root
+                    .parent_of_entry(e.uuid)
+                    .and_then(|g| st.group_ids.iter().position(|x| *x == g));
+                ui.set_entry_group(gpos.map(|p| p as i32).unwrap_or(-1));
+                let in_bin = db
+                    .root
+                    .parent_of_entry(e.uuid)
+                    .map(|g| db.is_in_recycle_bin(g))
+                    .unwrap_or(false);
+                ui.set_entry_in_bin(in_bin);
+                ui.set_has_bin_group(false);
                 ui.set_has_entry(true);
                 ui.set_has_totp(Totp::entry_has_totp(e));
             }
             _ => {
                 ui.set_has_entry(false);
                 ui.set_has_totp(false);
+                ui.set_entry_in_bin(false);
+                let group = st
+                    .db
+                    .as_ref()
+                    .zip(st.bin_group)
+                    .and_then(|(db, id)| db.root.group(id).map(|g| (db, g)));
+                match group {
+                    Some((db, g)) => {
+                        let (mut entries, mut groups) = (0, 0);
+                        g.walk(&mut |c, parents| {
+                            entries += c.entries.len();
+                            if !parents.is_empty() {
+                                groups += 1;
+                            }
+                        });
+                        ui.set_bin_group_name(s(&g.name));
+                        ui.set_bin_group_info(s(&format!(
+                            "{entries} entrée(s), {groups} sous-groupe(s).\nSupprimé le {}.\nRestauration vers : {}",
+                            fmt_local(&g.times.location_changed),
+                            restore_label(db, g.previous_parent)
+                        )));
+                        ui.set_has_bin_group(true);
+                    }
+                    None => ui.set_has_bin_group(false),
+                }
             }
         }
     });
@@ -286,15 +408,22 @@ fn lock(ui: &AppWindow) {
         st.db = None; // zeroized on drop
         st.key = None;
         st.group_ids.clear();
-        st.entry_ids.clear();
+        st.rows.clear();
         st.selected = None;
+        st.bin_group = None;
         st.editing = None;
         st.dirty = false;
     });
     ui.set_groups(ModelRc::default());
+    ui.set_group_paths(ModelRc::default());
     ui.set_entries(ModelRc::default());
     ui.set_has_entry(false);
     ui.set_editing(false);
+    ui.set_renaming_group(false);
+    ui.set_asking_group(false);
+    ui.set_bin_selected(false);
+    ui.set_has_bin_group(false);
+    ui.set_confirm_action(SharedString::new());
     ui.set_edit_password(SharedString::new());
     ui.set_revealed_password(SharedString::new());
     ui.set_edit_totp(SharedString::new());
@@ -327,9 +456,11 @@ fn on_opened(ui: &AppWindow, path: PathBuf, key: Arc<CompositeKey>, db: Database
         st.path = path;
         st.dirty = dirty;
         st.selected = None;
+        st.bin_group = None;
         st.last_activity = Some(Instant::now());
     });
     ui.set_current_group(0);
+    ui.set_bin_selected(false);
     ui.set_error(SharedString::new());
     ui.set_busy(false);
     ui.set_locked(false);
@@ -427,6 +558,133 @@ fn create(ui: &AppWindow, p1: SharedString, p2: SharedString) {
             }
         });
     });
+}
+
+// ---------------------------------------------------------------- move / recycle bin
+
+/// Moves the item at row `row` of the list (an entry, or a deleted group in
+/// the recycle bin view) into the group at row `group` of the tree (drag and
+/// drop or the "Group" menu of the detail panel).
+fn move_item(ui: &AppWindow, row: i32, group: i32) {
+    if ui.get_editing() {
+        return;
+    }
+    let moved = with(|st| {
+        let item = *st.rows.get(usize::try_from(row).ok()?)?;
+        let to = *st.group_ids.get(usize::try_from(group).ok()?)?;
+        let db = st.db.as_mut()?;
+        let name = db.root.group(to)?.name.clone();
+        match item {
+            Item::Entry(id) => {
+                if db.root.parent_of_entry(id)? == to || !db.move_entry(id, to) {
+                    return None;
+                }
+                st.selected = Some(id);
+            }
+            Item::Group(id) => {
+                if db.root.parent_of_group(id)? == to || !db.move_group(id, to) {
+                    return None;
+                }
+                st.bin_group = None;
+            }
+        }
+        Some(name)
+    });
+    if let Some(name) = moved {
+        mark_dirty(ui);
+        refresh_all(ui);
+        ui.set_status(s(&format!("Déplacé dans « {name} ».")));
+    } else {
+        // Puts the "Group" menu back on the entry's actual group.
+        refresh_detail(ui);
+    }
+}
+
+/// Sends the entry at row `row` to the recycle bin (dropped on the bin).
+fn trash_item(ui: &AppWindow, row: i32) {
+    if ui.get_editing() {
+        return;
+    }
+    let done = with(|st| {
+        let Item::Entry(id) = *st.rows.get(usize::try_from(row).ok()?)? else {
+            return None;
+        };
+        let db = st.db.as_mut()?;
+        let parent = db.root.parent_of_entry(id)?;
+        if db.is_in_recycle_bin(parent) {
+            return None;
+        }
+        db.delete_entry(id).then_some(())
+    });
+    if done.is_some() {
+        mark_dirty(ui);
+        refresh_all(ui);
+        ui.set_status(s("Entrée placée dans la corbeille."));
+    }
+}
+
+/// Restores the selected entry or deleted group to where it was deleted from.
+fn restore_selected(ui: &AppWindow) {
+    let to = with(|st| {
+        let db = st.db.as_mut()?;
+        let to = if let Some(id) = st.selected {
+            db.restore_entry(id)?
+        } else {
+            let id = st.bin_group.take()?;
+            db.restore_group(id)?
+        };
+        Some(group_label(db, to))
+    });
+    match to {
+        Some(label) => {
+            mark_dirty(ui);
+            refresh_all(ui);
+            ui.set_status(s(&format!("Restauré dans « {label} ».")));
+        }
+        None => ui.set_status(s("Rien à restaurer.")),
+    }
+}
+
+/// Permanently deletes the selected entry or deleted group (recycle bin only).
+fn purge_selected(ui: &AppWindow) {
+    let done = with(|st| {
+        let db = st.db.as_mut()?;
+        if let Some(id) = st.selected {
+            let parent = db.root.parent_of_entry(id)?;
+            if !db.is_in_recycle_bin(parent) {
+                return None;
+            }
+            st.selected = None;
+            db.delete_entry(id).then_some(())
+        } else {
+            let id = st.bin_group.take()?;
+            let parent = db.root.parent_of_group(id)?;
+            if !db.is_in_recycle_bin(parent) {
+                return None;
+            }
+            db.delete_group(id).then_some(())
+        }
+    });
+    if done.is_some() {
+        mark_dirty(ui);
+        refresh_all(ui);
+        ui.set_status(s("Supprimé définitivement."));
+    }
+}
+
+fn empty_bin(ui: &AppWindow) {
+    let n = with(|st| {
+        st.selected = None;
+        st.bin_group = None;
+        st.db.as_mut().map(|db| db.empty_recycle_bin()).unwrap_or(0)
+    });
+    if n > 0 {
+        mark_dirty(ui);
+    }
+    refresh_all(ui);
+    ui.set_status(s(&format!(
+        "Corbeille vidée : {n} élément(s) supprimé(s) définitivement."
+    )));
 }
 
 // ---------------------------------------------------------------- clipboard
@@ -531,8 +789,27 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.on_select_group(move |i| {
         let Some(ui) = w.upgrade() else { return };
         ui.set_search_text(SharedString::new());
+        ui.set_bin_selected(false);
         ui.set_current_group(i);
-        with(|st| st.selected = None);
+        with(|st| {
+            st.selected = None;
+            st.bin_group = None;
+        });
+        refresh_entries(&ui);
+    });
+    let w = ui.as_weak();
+    ui.on_select_bin(move || {
+        let Some(ui) = w.upgrade() else { return };
+        if ui.get_editing() {
+            return;
+        }
+        ui.set_search_text(SharedString::new());
+        ui.set_bin_selected(true);
+        ui.set_current_group(-1);
+        with(|st| {
+            st.selected = None;
+            st.bin_group = None;
+        });
         refresh_entries(&ui);
     });
     let w = ui.as_weak();
@@ -541,7 +818,17 @@ fn main() -> Result<(), slint::PlatformError> {
         if ui.get_editing() {
             return;
         }
-        with(|st| st.selected = st.entry_ids.get(i as usize).copied());
+        with(|st| {
+            let item = usize::try_from(i).ok().and_then(|i| st.rows.get(i)).copied();
+            st.selected = match item {
+                Some(Item::Entry(id)) => Some(id),
+                _ => None,
+            };
+            st.bin_group = match item {
+                Some(Item::Group(id)) => Some(id),
+                _ => None,
+            };
+        });
         ui.set_current_entry(i);
         refresh_detail(&ui);
     });
@@ -732,6 +1019,36 @@ fn main() -> Result<(), slint::PlatformError> {
         ui.set_status(s("Entrée supprimée (déplacée dans la corbeille si elle était active)."));
     });
     let w = ui.as_weak();
+    ui.on_move_item(move |row, group| {
+        if let Some(ui) = w.upgrade() {
+            move_item(&ui, row, group);
+        }
+    });
+    let w = ui.as_weak();
+    ui.on_trash_item(move |row| {
+        if let Some(ui) = w.upgrade() {
+            trash_item(&ui, row);
+        }
+    });
+    let w = ui.as_weak();
+    ui.on_restore_selected(move || {
+        if let Some(ui) = w.upgrade() {
+            restore_selected(&ui);
+        }
+    });
+    let w = ui.as_weak();
+    ui.on_purge_selected(move || {
+        if let Some(ui) = w.upgrade() {
+            purge_selected(&ui);
+        }
+    });
+    let w = ui.as_weak();
+    ui.on_empty_bin(move || {
+        if let Some(ui) = w.upgrade() {
+            empty_bin(&ui);
+        }
+    });
+    let w = ui.as_weak();
     ui.on_add_group(move |name| {
         let Some(ui) = w.upgrade() else { return };
         let name = name.trim().to_owned();
@@ -747,6 +1064,26 @@ fn main() -> Result<(), slint::PlatformError> {
         });
         mark_dirty(&ui);
         refresh_all(&ui);
+    });
+    let w = ui.as_weak();
+    ui.on_rename_group(move |name| {
+        let Some(ui) = w.upgrade() else { return };
+        if name.trim().is_empty() {
+            ui.set_status(s("Le nom du groupe ne peut pas être vide."));
+            return;
+        }
+        let gi = ui.get_current_group();
+        let ok = with(|st| {
+            let id = st.group_ids.get(usize::try_from(gi).ok()?).copied()?;
+            let db = st.db.as_mut()?;
+            let changed = db.root.group(id)?.name != name.trim();
+            (changed && db.rename_group(id, &name)).then_some(())
+        });
+        if ok.is_some() {
+            mark_dirty(&ui);
+            refresh_all(&ui);
+            ui.set_status(s(&format!("Groupe renommé en « {} ».", name.trim())));
+        }
     });
     let w = ui.as_weak();
     ui.on_delete_group(move || {

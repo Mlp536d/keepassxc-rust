@@ -807,6 +807,117 @@ impl Database {
         true
     }
 
+    /// Renames a group (the root included). Returns `false` if the group does
+    /// not exist or the name is empty once trimmed.
+    pub fn rename_group(&mut self, id: Uuid, name: &str) -> bool {
+        let name = name.trim();
+        if name.is_empty() {
+            return false;
+        }
+        match self.root.group_mut(id) {
+            Some(g) => {
+                if g.name != name {
+                    g.name = name.to_owned();
+                    g.times.last_modification = now();
+                }
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The recycle bin group, if the database has one.
+    pub fn recycle_bin(&self) -> Option<&Group> {
+        if self.meta.recycle_bin.is_nil() {
+            return None;
+        }
+        self.root.group(self.meta.recycle_bin)
+    }
+
+    /// Where a recycled object goes back to: its previous parent if that group
+    /// still exists outside the recycle bin, otherwise the root.
+    fn restore_target(&self, previous_parent: Option<Uuid>) -> Uuid {
+        previous_parent
+            .filter(|p| self.root.group(*p).is_some() && !self.is_in_recycle_bin(*p))
+            .unwrap_or(self.root.uuid)
+    }
+
+    /// Moves an entry out of the recycle bin, back to the group it was deleted
+    /// from (or the root if that group is gone). Returns the destination, or
+    /// `None` if the entry is not in the recycle bin.
+    pub fn restore_entry(&mut self, id: Uuid) -> Option<Uuid> {
+        let parent = self.root.parent_of_entry(id)?;
+        if !self.is_in_recycle_bin(parent) {
+            return None;
+        }
+        let to = self.restore_target(self.root.entry(id)?.previous_parent);
+        self.move_entry(id, to).then_some(to)
+    }
+
+    /// Moves a group (with its content) out of the recycle bin, back to where
+    /// it was deleted from (or the root). Returns the destination, or `None`
+    /// if the group is not in the recycle bin or is the bin itself.
+    pub fn restore_group(&mut self, id: Uuid) -> Option<Uuid> {
+        if id == self.meta.recycle_bin {
+            return None;
+        }
+        let parent = self.root.parent_of_group(id)?;
+        if !self.is_in_recycle_bin(parent) {
+            return None;
+        }
+        let to = self.restore_target(self.root.group(id)?.previous_parent);
+        self.move_group(id, to).then_some(to)
+    }
+
+    /// Permanently deletes everything in the recycle bin (the bin itself is
+    /// kept). Returns the number of entries and groups removed at its top level.
+    pub fn empty_recycle_bin(&mut self) -> usize {
+        let bin_id = self.meta.recycle_bin;
+        let Some(bin) = (if bin_id.is_nil() {
+            None
+        } else {
+            self.root.group_mut(bin_id)
+        }) else {
+            return 0;
+        };
+        let entries = std::mem::take(&mut bin.entries);
+        let groups = std::mem::take(&mut bin.groups);
+        let count = entries.len() + groups.len();
+        let mut ids: Vec<Uuid> = entries.iter().map(|e| e.uuid).collect();
+        for g in &groups {
+            g.collect_uuids(&mut ids);
+        }
+        let t = now();
+        self.deleted
+            .extend(ids.into_iter().map(|uuid| DeletedObject { uuid, deletion_time: t }));
+        count
+    }
+
+    /// Moves a group (with its content) under another group. The root cannot
+    /// be moved, nor a group into itself or one of its descendants.
+    pub fn move_group(&mut self, id: Uuid, to: Uuid) -> bool {
+        if id == self.root.uuid || self.root.group(to).is_none() {
+            return false;
+        }
+        match self.root.group(id) {
+            Some(g) if g.group(to).is_none() => {}
+            _ => return false,
+        }
+        match self.root.take_group(id) {
+            Some(mut g) => {
+                g.times.location_changed = now();
+                match self.root.group_mut(to) {
+                    Some(dest) => {
+                        dest.groups.push(g);
+                        true
+                    }
+                    None => false,
+                }
+            }
+            None => false,
+        }
+    }
+
     /// Moves an entry to another group.
     pub fn move_entry(&mut self, id: Uuid, to: Uuid) -> bool {
         if self.root.group(to).is_none() {
@@ -828,6 +939,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn rename_group() {
+        let mut db = Database::new("Test");
+        let root = db.root.uuid;
+        let mail = db.add_group(root, "Mail").unwrap();
+        assert!(db.rename_group(mail, "  Courriel "));
+        assert_eq!(db.root.group(mail).unwrap().name, "Courriel");
+        assert!(db.find_group_path("/Courriel").is_some());
+        assert!(!db.rename_group(mail, "   "));
+        assert_eq!(db.root.group(mail).unwrap().name, "Courriel");
+        assert!(!db.rename_group(Uuid::new_v4(), "X"));
+        assert!(db.rename_group(root, "Coffre"));
+        assert_eq!(db.root.name, "Coffre");
+    }
+
+    #[test]
     fn paths_and_recycle_bin() {
         let mut db = Database::new("Test");
         let root = db.root.uuid;
@@ -846,6 +972,68 @@ mod tests {
         db.delete_entry(id);
         assert!(db.root.entry(id).is_none());
         assert_eq!(db.deleted.len(), 1);
+    }
+
+    #[test]
+    fn restore_and_empty_recycle_bin() {
+        let mut db = Database::new("Test");
+        let root = db.root.uuid;
+        let mail = db.add_group(root, "Mail").unwrap();
+        let work = db.add_group(root, "Work").unwrap();
+        let e = Entry::new();
+        let id = e.uuid;
+        db.add_entry(mail, e);
+        let inner = Entry::new();
+        let inner_id = inner.uuid;
+        db.add_entry(work, inner);
+
+        // Entry goes back to its group.
+        assert!(db.restore_entry(id).is_none());
+        db.delete_entry(id);
+        assert_eq!(db.recycle_bin().unwrap().entries.len(), 1);
+        assert_eq!(db.restore_entry(id), Some(mail));
+        assert_eq!(db.root.parent_of_entry(id), Some(mail));
+
+        // Group goes back with its entries.
+        db.delete_group(work);
+        assert!(db.is_in_recycle_bin(db.root.parent_of_entry(inner_id).unwrap()));
+        assert_eq!(db.restore_group(work), Some(root));
+        assert_eq!(db.root.parent_of_entry(inner_id), Some(work));
+        assert!(db.restore_group(db.meta.recycle_bin).is_none());
+
+        // Previous group gone: back to the root.
+        db.delete_entry(id);
+        db.delete_group(mail);
+        let mail_in_bin = db.recycle_bin().unwrap().groups.iter().any(|g| g.uuid == mail);
+        assert!(mail_in_bin);
+        assert_eq!(db.restore_entry(id), Some(root));
+
+        // Emptying removes everything for good.
+        db.delete_entry(id);
+        db.delete_group(work);
+        let before = db.deleted.len();
+        assert_eq!(db.empty_recycle_bin(), 3);
+        assert!(db.root.entry(id).is_none());
+        assert!(db.root.entry(inner_id).is_none());
+        assert!(db.root.group(mail).is_none());
+        assert_eq!(db.deleted.len(), before + 4);
+        assert!(db.recycle_bin().unwrap().entries.is_empty());
+    }
+
+    #[test]
+    fn move_group_rules() {
+        let mut db = Database::new("Test");
+        let root = db.root.uuid;
+        let a = db.add_group(root, "A").unwrap();
+        let b = db.add_group(a, "B").unwrap();
+        let c = db.add_group(root, "C").unwrap();
+        assert!(!db.move_group(root, c));
+        assert!(!db.move_group(a, a));
+        assert!(!db.move_group(a, b));
+        assert!(!db.move_group(a, Uuid::new_v4()));
+        assert!(db.move_group(a, c));
+        assert_eq!(db.root.parent_of_group(a), Some(c));
+        assert_eq!(db.root.parent_of_group(b), Some(a));
     }
 
     #[test]
