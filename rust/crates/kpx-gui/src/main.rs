@@ -19,6 +19,7 @@ use kpx_core::generator::{self, PasswordOptions};
 use kpx_core::keys::{CompositeKey, KeyFile};
 use kpx_core::model::{fields, Entry};
 use kpx_core::secret::SecretString;
+use kpx_core::totp::Totp;
 use kpx_core::uuid::Uuid;
 use kpx_core::{kdbx, Database};
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
@@ -46,6 +47,8 @@ struct State {
     selected: Option<Uuid>,
     /// `Some(None)` = editing a new entry, `Some(Some(id))` = editing `id`.
     editing: Option<Option<Uuid>>,
+    /// TOTP value shown in the edit form when it opened (to detect changes).
+    edit_totp_orig: SecretString,
     dirty: bool,
     last_activity: Option<Instant>,
     clipboard: Option<arboard::Clipboard>,
@@ -155,6 +158,12 @@ fn refresh_detail(ui: &AppWindow) {
                     .fields
                     .iter()
                     .filter(|f| !fields::STANDARD.contains(&f.key.as_str()))
+                    .filter(|f| {
+                        f.key != kpx_core::totp::FIELD_OTP
+                            && f.key != kpx_core::totp::FIELD_SEED
+                            && f.key != kpx_core::totp::FIELD_SETTINGS
+                            && !f.key.starts_with("TimeOtp-")
+                    })
                     .map(|f| f.key.as_str())
                     .collect();
                 ui.set_detail(EntryDetail {
@@ -173,10 +182,43 @@ fn refresh_detail(ui: &AppWindow) {
                     },
                 });
                 ui.set_has_entry(true);
+                ui.set_has_totp(Totp::entry_has_totp(e));
             }
-            _ => ui.set_has_entry(false),
+            _ => {
+                ui.set_has_entry(false);
+                ui.set_has_totp(false);
+            }
         }
     });
+    refresh_totp(ui);
+}
+
+/// Current TOTP of the selected entry, if any.
+fn selected_totp() -> Option<kpx_core::Result<Totp>> {
+    with(|st| {
+        let id = st.selected?;
+        Totp::from_entry(st.db.as_ref()?.root.entry(id)?)
+    })
+}
+
+/// Recomputes the TOTP code shown in the detail panel (called every second).
+fn refresh_totp(ui: &AppWindow) {
+    if !ui.get_has_totp() {
+        ui.set_totp_code(SharedString::new());
+        return;
+    }
+    match selected_totp() {
+        Some(Ok(t)) => {
+            let code = t.generate().map(|c| s(c.expose())).unwrap_or_default();
+            ui.set_totp_code(code);
+            ui.set_totp_remaining(t.remaining() as i32);
+        }
+        Some(Err(_)) => {
+            ui.set_totp_code(s("configuration TOTP invalide"));
+            ui.set_totp_remaining(0);
+        }
+        None => ui.set_has_totp(false),
+    }
 }
 
 fn refresh_all(ui: &AppWindow) {
@@ -255,6 +297,9 @@ fn lock(ui: &AppWindow) {
     ui.set_editing(false);
     ui.set_edit_password(SharedString::new());
     ui.set_revealed_password(SharedString::new());
+    ui.set_edit_totp(SharedString::new());
+    ui.set_has_totp(false);
+    ui.set_totp_code(SharedString::new());
     ui.set_search_text(SharedString::new());
     ui.set_status(SharedString::new());
     ui.set_dirty(false);
@@ -392,7 +437,12 @@ fn copy_to_clipboard(ui: &AppWindow, field: &str) {
         let e = st.db.as_ref()?.root.entry(id)?;
         Some(SecretString::from(e.get(field)))
     });
-    let Some(value) = value else { return };
+    if let Some(v) = value {
+        copy_value(ui, v);
+    }
+}
+
+fn copy_value(ui: &AppWindow, value: SecretString) {
     let ok = with(|st| {
         if st.clipboard.is_none() {
             st.clipboard = arboard::Clipboard::new().ok();
@@ -509,6 +559,17 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
     let w = ui.as_weak();
+    ui.on_copy_totp(move || {
+        let Some(ui) = w.upgrade() else { return };
+        match selected_totp() {
+            Some(Ok(t)) => match t.generate() {
+                Ok(code) => copy_value(&ui, code),
+                Err(e) => ui.set_status(s(&e.to_string())),
+            },
+            _ => ui.set_status(s("Aucun code TOTP valide pour cette entrée.")),
+        }
+    });
+    let w = ui.as_weak();
     ui.on_toggle_reveal(move || {
         let Some(ui) = w.upgrade() else { return };
         if ui.get_reveal() {
@@ -539,6 +600,8 @@ fn main() -> Result<(), slint::PlatformError> {
         ui.set_edit_password(SharedString::new());
         ui.set_edit_url(SharedString::new());
         ui.set_edit_notes(SharedString::new());
+        ui.set_edit_totp(SharedString::new());
+        with(|st| st.edit_totp_orig = SecretString::default());
         ui.set_reveal(false);
         ui.set_editing(true);
     });
@@ -548,8 +611,14 @@ fn main() -> Result<(), slint::PlatformError> {
         let data = with(|st| {
             let id = st.selected?;
             let e = st.db.as_ref()?.root.entry(id)?;
+            let totp = match Totp::from_entry(e) {
+                Some(Ok(t)) => SecretString::from(t.to_uri(e.title(), e.get(fields::USERNAME)).as_str()),
+                Some(Err(_)) => SecretString::from(e.get(kpx_core::totp::FIELD_OTP)),
+                None => SecretString::default(),
+            };
             Some((
                 id,
+                totp,
                 [
                     e.title(),
                     e.get(fields::USERNAME),
@@ -560,8 +629,14 @@ fn main() -> Result<(), slint::PlatformError> {
                 .map(s),
             ))
         });
-        let Some((id, [t, u, p, url, n])) = data else { return };
-        with(|st| st.editing = Some(Some(id)));
+        let Some((id, totp, [t, u, p, url, n])) = data else {
+            return;
+        };
+        ui.set_edit_totp(s(totp.expose()));
+        with(|st| {
+            st.editing = Some(Some(id));
+            st.edit_totp_orig = totp;
+        });
         ui.set_edit_title(t);
         ui.set_edit_username(u);
         ui.set_edit_password(p);
@@ -575,6 +650,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let Some(ui) = w.upgrade() else { return };
         with(|st| st.editing = None);
         ui.set_edit_password(SharedString::new());
+        ui.set_edit_totp(SharedString::new());
         ui.set_editing(false);
         refresh_detail(&ui);
     });
@@ -588,12 +664,33 @@ fn main() -> Result<(), slint::PlatformError> {
             ui.get_edit_url(),
             ui.get_edit_notes(),
         );
+        // TOTP: unchanged, removed (empty) or replaced (validated first).
+        let totp_text = ui.get_edit_totp();
+        let changed = with(|st| st.edit_totp_orig.expose() != totp_text.as_str());
+        let totp_change: Option<Option<Totp>> = if !changed {
+            None
+        } else if totp_text.trim().is_empty() {
+            Some(None)
+        } else {
+            match Totp::parse(&totp_text) {
+                Ok(t) => Some(Some(t)),
+                Err(e) => {
+                    ui.set_status(s(&format!("Clé TOTP invalide : {e}")));
+                    return;
+                }
+            }
+        };
         let apply = |e: &mut Entry| {
             e.set(fields::TITLE, &t, false);
             e.set(fields::USERNAME, &u, false);
             e.set(fields::PASSWORD, &p, true);
             e.set(fields::URL, &url, false);
             e.set(fields::NOTES, &n, false);
+            match &totp_change {
+                Some(Some(t)) => t.store_in(e),
+                Some(None) => Totp::clear_from(e),
+                None => {}
+            }
         };
         let gi = ui.get_current_group();
         with(|st| {
@@ -616,6 +713,8 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         });
         ui.set_edit_password(SharedString::new());
+        ui.set_edit_totp(SharedString::new());
+        with(|st| st.edit_totp_orig = SecretString::default());
         ui.set_editing(false);
         mark_dirty(&ui);
         refresh_all(&ui);
@@ -701,6 +800,17 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.on_lock(move || {
         if let Some(ui) = w.upgrade() {
             lock(&ui);
+        }
+    });
+
+    // TOTP countdown.
+    let totp_timer = Timer::default();
+    let w = ui.as_weak();
+    totp_timer.start(TimerMode::Repeated, Duration::from_secs(1), move || {
+        if let Some(ui) = w.upgrade() {
+            if !ui.get_locked() && ui.get_has_totp() {
+                refresh_totp(&ui);
+            }
         }
     });
 

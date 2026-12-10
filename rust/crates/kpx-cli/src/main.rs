@@ -18,6 +18,7 @@ use kpx_core::generator::{self, PasswordOptions};
 use kpx_core::keys::{CompositeKey, KeyFile};
 use kpx_core::model::{fields, Entry};
 use kpx_core::secret::SecretString;
+use kpx_core::totp::{Algorithm, Encoder, Totp};
 use kpx_core::uuid::Uuid;
 use kpx_core::{kdbx, Database};
 use std::io::{BufRead, IsTerminal, Write};
@@ -258,6 +259,42 @@ enum Cmd {
         /// Separator.
         #[arg(short = 's', long, default_value = " ")]
         separator: String,
+    },
+    /// Show the current TOTP code of an entry.
+    Totp {
+        #[command(flatten)]
+        unlock: Unlock,
+        /// Entry path.
+        entry: String,
+        /// Copy the code to the clipboard instead of printing it.
+        #[arg(short = 'c', long)]
+        clip: bool,
+        /// Seconds before the clipboard is cleared (with --clip).
+        #[arg(short = 't', long, default_value_t = 10)]
+        timeout: u64,
+    },
+    /// Set up (or remove) TOTP on an entry. The secret is asked without echo:
+    /// paste an otpauth:// URI or a base32 secret.
+    TotpSet {
+        #[command(flatten)]
+        unlock: Unlock,
+        /// Entry path.
+        entry: String,
+        /// Remove TOTP from the entry.
+        #[arg(long)]
+        remove: bool,
+        /// Number of digits (ignored for an otpauth:// URI).
+        #[arg(long, default_value_t = 6)]
+        digits: u32,
+        /// Period in seconds (ignored for an otpauth:// URI).
+        #[arg(long, default_value_t = 30)]
+        period: u32,
+        /// sha1, sha256 or sha512 (ignored for an otpauth:// URI).
+        #[arg(long, default_value = "sha1")]
+        algorithm: String,
+        /// Steam Guard codes.
+        #[arg(long)]
+        steam: bool,
     },
     /// Change the master key.
     ChangeKey {
@@ -686,6 +723,83 @@ fn run() -> Result<()> {
             println!("{}", p.expose());
             if std::io::stderr().is_terminal() {
                 eprintln!("({:.0} bits of entropy)", generator::passphrase_entropy_bits(words));
+            }
+        }
+        Cmd::Totp {
+            unlock,
+            entry,
+            clip: to_clip,
+            timeout,
+        } => {
+            let (db, _) = open(&unlock)?;
+            let e = db
+                .find_entry_path(&entry)
+                .ok_or_else(|| anyhow!("entry not found: {entry}"))?;
+            let totp = Totp::from_entry(e).ok_or_else(|| anyhow!("no TOTP configured for {entry}"))??;
+            let code = totp.generate()?;
+            if to_clip {
+                eprintln!("Valid for {} more second(s).", totp.remaining());
+                clip(code.expose(), timeout)?;
+            } else {
+                println!("{}", code.expose());
+                if std::io::stderr().is_terminal() {
+                    eprintln!("(valid for {} more second(s))", totp.remaining());
+                }
+            }
+        }
+        Cmd::TotpSet {
+            unlock,
+            entry,
+            remove,
+            digits,
+            period,
+            algorithm,
+            steam,
+        } => {
+            let (mut db, key) = open(&unlock)?;
+            let id = entry_id(&db, &entry)?;
+            let new = if remove {
+                None
+            } else {
+                let text = prompt_secret("TOTP secret or otpauth:// URI: ")?;
+                let parsed = if text
+                    .expose()
+                    .trim_start()
+                    .to_ascii_lowercase()
+                    .starts_with("otpauth://")
+                {
+                    Totp::parse(text.expose())?
+                } else {
+                    let base = Totp::parse(text.expose())?;
+                    let algo = match algorithm.to_ascii_lowercase().as_str() {
+                        "sha1" => Algorithm::Sha1,
+                        "sha256" => Algorithm::Sha256,
+                        "sha512" => Algorithm::Sha512,
+                        other => bail!("unknown algorithm {other}"),
+                    };
+                    let (encoder, digits) = if steam {
+                        (Encoder::Steam, 5)
+                    } else {
+                        (Encoder::Digits, digits)
+                    };
+                    Totp::new(
+                        &kpx_core::totp::base32_decode(&base.secret_base32()).unwrap_or_default(),
+                        algo,
+                        digits,
+                        period,
+                        encoder,
+                    )?
+                };
+                Some(parsed)
+            };
+            db.edit_entry(id, |e| match &new {
+                Some(t) => t.store_in(e),
+                None => Totp::clear_from(e),
+            });
+            save(&db, &unlock, &key)?;
+            match new {
+                Some(t) => println!("TOTP set on {entry}. Current code: {}", t.generate()?.expose()),
+                None => println!("TOTP removed from {entry}."),
             }
         }
         Cmd::ChangeKey {

@@ -131,6 +131,11 @@ export component AppWindow inherits Window {
     in property <string> revealed-password;
     in-out property <bool> reveal: false;
 
+    // TOTP of the selected entry
+    in-out property <bool> has-totp: false;
+    in property <string> totp-code;
+    in property <int> totp-remaining;
+
     // edit form
     in-out property <bool> editing: false;
     in-out property <string> edit-title;
@@ -138,6 +143,7 @@ export component AppWindow inherits Window {
     in-out property <string> edit-password;
     in-out property <string> edit-url;
     in-out property <string> edit-notes;
+    in-out property <string> edit-totp;
     in-out property <int> gen-length: 20;
     in-out property <bool> gen-symbols: true;
 
@@ -158,6 +164,7 @@ export component AppWindow inherits Window {
     callback search(string);
     callback copy-field(string);
     callback toggle-reveal();
+    callback copy-totp();
     callback new-entry();
     callback begin-edit();
     callback commit-edit();
@@ -388,6 +395,11 @@ export component AppWindow inherits Window {
                         reveal => { root.activity(); root.toggle-reveal(); }
                     }
                     CopyField { label: @tr("URL"); value: root.detail.url; copy => { root.activity(); root.copy-field("URL"); } }
+                    if root.has-totp: CopyField {
+                        label: @tr("Code TOTP - change dans {} s", root.totp-remaining);
+                        value: root.totp-code;
+                        copy => { root.activity(); root.copy-totp(); }
+                    }
                     Text { text: @tr("Notes"); font-size: 11px; color: Palette.foreground.with-alpha(0.6); }
                     Text { text: root.detail.notes == "" ? "-" : root.detail.notes; wrap: word-wrap; vertical-stretch: 1; vertical-alignment: top; }
                     if root.detail.extra != "": Text { text: root.detail.extra; font-size: 11px; wrap: word-wrap; color: Palette.foreground.with-alpha(0.7); }
@@ -426,6 +438,12 @@ export component AppWindow inherits Window {
                     }
                     Text { text: @tr("URL"); font-size: 11px; }
                     LineEdit { text <=> root.edit-url; }
+                    Text { text: @tr("Clé TOTP (facultatif) : lien otpauth:// ou clé base32"); font-size: 11px; }
+                    LineEdit {
+                        text <=> root.edit-totp;
+                        input-type: root.reveal ? text : password;
+                        placeholder-text: @tr("aucune");
+                    }
                     Text { text: @tr("Notes"); font-size: 11px; }
                     TextEdit { text <=> root.edit-notes; vertical-stretch: 1; wrap: word-wrap; }
                     HorizontalLayout {

@@ -36,6 +36,7 @@ mod kdbx_xml;
 pub mod keys;
 pub mod model;
 pub mod secret;
+pub mod totp;
 pub mod variant;
 pub mod xml;
 
