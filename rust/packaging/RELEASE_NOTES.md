@@ -8,8 +8,8 @@ et vérifiez qu'elle s'ouvre aussi dans KeePassXC.
 |---|---|---|
 | **Windows 10/11** | `KeePassXC-Rust-{{VERSION}}-windows-x64.exe` | Aucune : double-cliquez. Version portable, rien n'est écrit dans le registre. |
 | Windows (avec la CLI) | `KeePassXC-Rust-{{VERSION}}-windows-x64-portable.zip` | Décompressez où vous voulez (clé USB comprise). Contient aussi `kpx.exe`. |
-| **Debian 11+, Ubuntu 22.04+, Mint** | `keepassxc-rust_{{VERSION}}_amd64.deb` | `sudo apt install ./keepassxc-rust_{{VERSION}}_amd64.deb` |
-| **Fedora, RHEL/Rocky/Alma 9+, openSUSE** | `keepassxc-rust-{{VERSION}}-1.x86_64.rpm` | `sudo dnf install ./keepassxc-rust-{{VERSION}}-1.x86_64.rpm` |
+| **Debian 10+, Ubuntu 20.04+, Mint** | `keepassxc-rust_{{VERSION}}_amd64.deb` | `sudo apt install ./keepassxc-rust_{{VERSION}}_amd64.deb` |
+| **Fedora, RHEL/Rocky/Alma 8+, openSUSE** | `keepassxc-rust-{{VERSION}}-1.x86_64.rpm` | `sudo dnf install ./keepassxc-rust-{{VERSION}}-1.x86_64.rpm` |
 | **Linux portable** (toutes distributions) | `KeePassXC-Rust-{{VERSION}}-x86_64.AppImage` | `chmod +x` puis double-clic. Aucune installation. |
 | Linux, archive | `keepassxc-rust-{{VERSION}}-linux-x86_64.tar.gz` | Décompressez et lancez `./keepassxc-rust`. |
 | Linux, ligne de commande seule | `kpx-{{VERSION}}-linux-x86_64-static` | Binaire 100 % statique, aucune dépendance. |

@@ -96,10 +96,11 @@ jobs:
     name: Linux (.deb, .rpm, AppImage, tar.gz)
     needs: test
     runs-on: ubuntu-24.04
-    # Built on glibc 2.31 so the binaries run on every current distribution.
-    container: debian:bullseye
+    # Built on glibc 2.28 (AlmaLinux 8, supported until 2029) so the binaries
+    # run on every current distribution: RHEL 8+, Fedora, Debian 10+, Ubuntu 20.04+, Arch...
+    container: almalinux:8
     steps:
-      - run: apt-get update && apt-get install -y curl build-essential pkg-config libfontconfig1-dev libxkbcommon-dev git file dpkg-dev
+      - run: dnf install -y gcc make pkgconf-pkg-config fontconfig-devel libxkbcommon-devel git tar gzip findutils which
         working-directory: /
       - uses: actions/checkout@v5
         with: { persist-credentials: false }

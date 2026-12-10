@@ -93,8 +93,8 @@ Les versions prêtes à l'emploi sont publiées dans les
 | Système | Fichier |
 |---|---|
 | Windows 10/11 | `KeePassXC-Rust-<v>-windows-x64.exe` (portable, un seul fichier) ou `...-portable.zip` (avec `kpx.exe`) |
-| Debian 11+, Ubuntu 22.04+, Mint | `keepassxc-rust_<v>_amd64.deb` |
-| Fedora, RHEL/Rocky/Alma 9+, openSUSE | `keepassxc-rust-<v>-1.x86_64.rpm` |
+| Debian 10+, Ubuntu 20.04+, Mint | `keepassxc-rust_<v>_amd64.deb` |
+| Fedora, RHEL/Rocky/Alma 8+, openSUSE | `keepassxc-rust-<v>-1.x86_64.rpm` |
 | Linux portable (toutes distributions) | `KeePassXC-Rust-<v>-x86_64.AppImage` ou `...-linux-x86_64.tar.gz` |
 | Linux, CLI seule | `kpx-<v>-linux-x86_64-static` (musl, aucune dépendance) |
 | macOS (si disponible) | `KeePassXC-Rust-<v>-macos-universal.zip` |

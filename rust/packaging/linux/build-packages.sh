@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the Linux release files from already compiled release binaries:
-#   keepassxc-rust_<v>_amd64.deb        Debian 11+, Ubuntu 22.04+, Mint
-#   keepassxc-rust-<v>-1.x86_64.rpm     Fedora, RHEL/Rocky/Alma 9+, openSUSE
+#   keepassxc-rust_<v>_amd64.deb        Debian 10+, Ubuntu 20.04+, Mint
+#   keepassxc-rust-<v>-1.x86_64.rpm     Fedora, RHEL/Rocky/Alma 8+, openSUSE
 #   KeePassXC-Rust-<v>-x86_64.AppImage  portable, any distribution
 #   keepassxc-rust-<v>-linux-x86_64.tar.gz  portable archive
 #
