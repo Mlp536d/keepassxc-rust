@@ -173,8 +173,7 @@ pub fn parse(data: &[u8]) -> Result<Node> {
             }
             Event::CData(t) => {
                 if let Some(cur) = stack.last_mut() {
-                    cur.text
-                        .push_str(&t.xml10_content());
+                    cur.text.push_str(&t.xml10_content());
                 }
             }
             Event::DocType(_) => return Err(Error::BadXml("DTD not allowed".into())),
