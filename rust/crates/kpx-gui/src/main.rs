@@ -17,14 +17,14 @@
 
 use kpx_core::generator::{self, PasswordOptions};
 use kpx_core::keys::{CompositeKey, KeyFile};
-use kpx_core::model::{fields, Entry};
+use kpx_core::model::{fields, Entry, Group};
 use kpx_core::secret::SecretString;
 use kpx_core::totp::Totp;
 use kpx_core::uuid::Uuid;
 use kpx_core::{kdbx, Database};
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -36,6 +36,13 @@ use ui::*;
 
 const CLIPBOARD_CLEAR: Duration = Duration::from_secs(10);
 const AUTO_LOCK: Duration = Duration::from_secs(5 * 60);
+/// Name of the file, next to the executable, remembering the last database.
+const RECENT_FILE: &str = "keepassxc-rust.recent";
+/// Upper bound on the size of that file (it holds a single path).
+const MAX_RECENT_SIZE: u64 = 8 * 1024;
+/// Geometry of the tree guides drawn in the groups panel (see `Row` in app.slint).
+const TREE_INDENT: i32 = 16;
+const TREE_ROW_HEIGHT: i32 = 30;
 
 #[derive(Default)]
 struct State {
@@ -125,27 +132,92 @@ fn restore_label(db: &Database, previous_parent: Option<Uuid>) -> String {
     group_label(db, to)
 }
 
+/// One line of the group tree, with the SVG path of its guide lines.
+struct TreeLine<'a> {
+    group: &'a Group,
+    depth: usize,
+    label: String,
+    guides: String,
+}
+
+/// Depth-first walk of the group tree (the recycle bin is left out), building
+/// for every group the guide lines that link it to its parent and siblings:
+/// a vertical line for each ancestor that still has siblings below, an elbow
+/// (or a tee) towards the group itself and a stub towards its own children.
+fn tree_lines<'a>(
+    db: &'a Database,
+    g: &'a Group,
+    depth: usize,
+    path: &str,
+    // For each ancestor level from 1 to depth - 1: does it have siblings below?
+    continues: &mut Vec<bool>,
+    last: bool,
+    out: &mut Vec<TreeLine<'a>>,
+) {
+    let children: Vec<&Group> = g.groups.iter().filter(|c| !db.is_in_recycle_bin(c.uuid)).collect();
+    let column = |level: usize| 8 + (level as i32 - 1) * TREE_INDENT + 6;
+    let (h, mid) = (TREE_ROW_HEIGHT, TREE_ROW_HEIGHT / 2);
+    let mut d = String::new();
+    for (i, cont) in continues.iter().enumerate() {
+        if *cont {
+            let x = column(i + 1);
+            d.push_str(&format!("M {x} 0 L {x} {h} "));
+        }
+    }
+    if depth >= 1 {
+        let x = column(depth);
+        let end = x + 9;
+        if last {
+            d.push_str(&format!(
+                "M {x} 0 L {x} {} Q {x} {mid} {} {mid} L {end} {mid} ",
+                mid - 4,
+                x + 4
+            ));
+        } else {
+            d.push_str(&format!("M {x} 0 L {x} {h} M {x} {mid} L {end} {mid} "));
+        }
+    }
+    if !children.is_empty() {
+        let x = column(depth + 1);
+        d.push_str(&format!("M {x} {} L {x} {h}", mid + 7));
+    }
+    out.push(TreeLine {
+        group: g,
+        depth,
+        label: path.to_owned(),
+        guides: d.trim_end().to_owned(),
+    });
+    let n = children.len();
+    for (i, c) in children.into_iter().enumerate() {
+        if depth >= 1 {
+            continues.push(!last);
+        }
+        let child_path = format!("{path}/{}", c.name);
+        tree_lines(db, c, depth + 1, &child_path, continues, i + 1 == n, out);
+        if depth >= 1 {
+            continues.pop();
+        }
+    }
+}
+
 fn refresh_groups(ui: &AppWindow) {
     with(|st| {
         let Some(db) = &st.db else { return };
-        let mut rows = vec![];
-        let mut paths = vec![];
-        st.group_ids.clear();
-        for (path, g, depth) in db.group_paths() {
-            // The recycle bin has its own place at the bottom of the panel.
-            if db.is_in_recycle_bin(g.uuid) {
-                continue;
-            }
-            st.group_ids.push(g.uuid);
-            let rel = if depth == 0 { "" } else { path.as_str() };
-            paths.push(s(&format!("{}{rel}", db.root.name)));
-            rows.push(GroupRow {
-                id: s(&g.uuid.to_string()),
-                name: s(&g.name),
-                depth: depth as i32,
-                count: g.entries.len() as i32,
-            });
-        }
+        let mut lines = vec![];
+        // The recycle bin has its own place at the bottom of the panel.
+        tree_lines(db, &db.root, 0, &db.root.name, &mut vec![], true, &mut lines);
+        st.group_ids = lines.iter().map(|l| l.group.uuid).collect();
+        let paths: Vec<SharedString> = lines.iter().map(|l| s(&l.label)).collect();
+        let rows: Vec<GroupRow> = lines
+            .iter()
+            .map(|l| GroupRow {
+                id: s(&l.group.uuid.to_string()),
+                name: s(&l.group.name),
+                depth: l.depth as i32,
+                count: l.group.entries.len() as i32,
+                guides: s(&l.guides),
+            })
+            .collect();
         let bin = db.recycle_bin();
         ui.set_has_bin(db.meta.recycle_bin_enabled || bin.is_some());
         ui.set_bin_count(bin.map(|b| b.entries.len() + b.groups.len()).unwrap_or(0) as i32);
@@ -398,6 +470,12 @@ fn save_async(ui: &AppWindow) {
     });
 }
 
+/// Locks (dropping every secret) and closes the window, which ends the event loop.
+fn quit(ui: &AppWindow) {
+    lock(ui);
+    let _ = ui.hide();
+}
+
 fn lock(ui: &AppWindow) {
     let dirty = with(|st| st.dirty);
     if dirty && !save_blocking(ui) {
@@ -422,6 +500,7 @@ fn lock(ui: &AppWindow) {
     ui.set_renaming_group(false);
     ui.set_asking_group(false);
     ui.set_bin_selected(false);
+    ui.set_asking_quit(false);
     ui.set_has_bin_group(false);
     ui.set_confirm_action(SharedString::new());
     ui.set_edit_password(SharedString::new());
@@ -449,7 +528,44 @@ fn build_key(password: &str, keyfile: &str) -> Result<CompositeKey, String> {
     Ok(key)
 }
 
+// ---------------------------------------------------------------- last database
+
+/// Where the last opened database is remembered: a one-line text file next to
+/// the executable (next to the `.app` bundle on macOS, whose content must stay
+/// untouched), so the application stays portable. Only the path is stored:
+/// never a key file, a password or anything read from the database.
+fn recent_file() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let mut dir = exe.parent()?.to_path_buf();
+    if cfg!(target_os = "macos") {
+        if let Some(app) = exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app")) {
+            dir = app.parent()?.to_path_buf();
+        }
+    }
+    Some(dir.join(RECENT_FILE))
+}
+
+/// The last opened database, if it is remembered and still exists.
+fn load_recent() -> Option<PathBuf> {
+    let file = recent_file()?;
+    if std::fs::metadata(&file).ok()?.len() > MAX_RECENT_SIZE {
+        return None;
+    }
+    let text = std::fs::read_to_string(file).ok()?;
+    let path = PathBuf::from(text.lines().next()?.trim());
+    path.is_file().then_some(path)
+}
+
+/// Remembers `path` as the last opened database (best effort: a read-only
+/// installation directory simply disables the feature).
+fn store_recent(path: &Path) {
+    let Some(file) = recent_file() else { return };
+    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let _ = std::fs::write(file, format!("{}\n", path.display()));
+}
+
 fn on_opened(ui: &AppWindow, path: PathBuf, key: Arc<CompositeKey>, db: Database, dirty: bool) {
+    store_recent(&path);
     with(|st| {
         st.db = Some(db);
         st.key = Some(key);
@@ -740,8 +856,8 @@ fn copy_value(ui: &AppWindow, value: SecretString) {
 
 fn main() -> Result<(), slint::PlatformError> {
     let ui = AppWindow::new()?;
-    if let Some(p) = std::env::args_os().nth(1) {
-        ui.set_db_path(s(&PathBuf::from(p).to_string_lossy()));
+    if let Some(p) = std::env::args_os().nth(1).map(PathBuf::from).or_else(load_recent) {
+        ui.set_db_path(s(&p.to_string_lossy()));
     }
 
     ui.on_activity(|| with(|st| st.last_activity = Some(Instant::now())));
@@ -1236,16 +1352,33 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
-    // Never lose changes on close.
+    // Unsaved changes on close: ask whether to save them first.
     let w = ui.as_weak();
     ui.window().on_close_requested(move || {
         if let Some(ui) = w.upgrade() {
-            if with(|st| st.dirty) && !save_blocking(&ui) {
+            if with(|st| st.dirty) {
+                ui.set_asking_quit(true);
                 return slint::CloseRequestResponse::KeepWindowShown;
             }
             lock(&ui);
         }
         slint::CloseRequestResponse::HideWindow
+    });
+    let w = ui.as_weak();
+    ui.on_quit_save(move || {
+        let Some(ui) = w.upgrade() else { return };
+        ui.set_asking_quit(false);
+        // On failure the error is in the status bar and the window stays open.
+        if save_blocking(&ui) {
+            quit(&ui);
+        }
+    });
+    let w = ui.as_weak();
+    ui.on_quit_discard(move || {
+        let Some(ui) = w.upgrade() else { return };
+        ui.set_asking_quit(false);
+        with(|st| st.dirty = false);
+        quit(&ui);
     });
 
     let r = ui.run();
@@ -1279,4 +1412,40 @@ fn write_private(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
     let mut f = opts.open(path)?;
     f.write_all(data)?;
     f.sync_all()
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+    use super::*;
+
+    #[test]
+    fn tree_guides() {
+        // Base
+        // ├ A
+        // │ └ A1
+        // └ B
+        let mut db = Database::new("Base");
+        let root = db.root.uuid;
+        let a = db.add_group(root, "A").unwrap();
+        db.add_group(a, "A1").unwrap();
+        let b = db.add_group(root, "B").unwrap();
+        let e = Entry::new();
+        let id = e.uuid;
+        db.add_entry(b, e);
+        db.delete_entry(id); // creates the recycle bin, which must not show up
+
+        let mut lines = vec![];
+        tree_lines(&db, &db.root, 0, "Base", &mut vec![], true, &mut lines);
+        let labels: Vec<&str> = lines.iter().map(|l| l.label.as_str()).collect();
+        assert_eq!(labels, ["Base", "Base/A", "Base/A/A1", "Base/B"]);
+        // root: only a stub towards its children
+        assert_eq!(lines[0].guides, "M 14 22 L 14 30");
+        // A: tee (B follows) and a stub towards A1
+        assert_eq!(lines[1].guides, "M 14 0 L 14 30 M 14 15 L 23 15 M 30 22 L 30 30");
+        // A1: the root level line continues (B below), then an elbow
+        assert_eq!(lines[2].guides, "M 14 0 L 14 30 M 30 0 L 30 11 Q 30 15 34 15 L 39 15");
+        // B: last child, elbow only
+        assert_eq!(lines[3].guides, "M 14 0 L 14 11 Q 14 15 18 15 L 23 15");
+    }
 }
