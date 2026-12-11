@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/kpx-cli","crates/kpx-core", "crates/kpx-gui"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 rust-version = "1.95"
 license = "GPL-2.0-only OR GPL-3.0-only"

@@ -10,7 +10,7 @@ repository.workspace = true
 anyhow = "1.0.105"
 arboard = "3.7.0"
 clap = { version = "4", features = ["derive", "env"] }
-kpx-core = { version = "0.1.0", path = "../kpx-core" }
+kpx-core = { version = "0.1.1", path = "../kpx-core" }
 rpassword = "7.4.0"
 zeroize = "1.8.2"
 
