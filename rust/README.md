@@ -121,6 +121,22 @@ Les paquets Linux se fabriquent aussi à la main :
 `cargo build --release -p kpx-gui -p kpx-cli && packaging/linux/build-packages.sh dist`
 (nécessite `cargo install cargo-deb cargo-generate-rpm`).
 
+## Utiliser l'interface graphique
+
+Thème sombre unique sur toutes les plateformes. Groupes à gauche, entrées au centre, détails à
+droite (sections repliables : identifiants, notes, informations).
+
+* **Menus** : Fichier, Entrées, Groupes, Affichage, Aide, avec sous-menus (Copier, Déplacer
+  vers, Importer, Exporter, Corbeille).
+* **Clic droit** sur une entrée, un groupe, la corbeille ou le fond de la liste : menu
+  contextuel (copier, modifier, déplacer vers un groupe, mettre à la corbeille, restaurer...).
+  Le bouton « ⋯ » du panneau de détails ouvre le même menu.
+* **Raccourcis** : `Ctrl+N` nouvelle entrée, `Ctrl+E` modifier, `Ctrl+B` copier l'utilisateur,
+  `Ctrl+Shift+C` copier le mot de passe, `Ctrl+U` copier l'URL, `Ctrl+T` copier le code TOTP,
+  `Ctrl+G` nouveau groupe, `Ctrl+S` enregistrer, `Ctrl+L` verrouiller, `Ctrl+O` ouvrir une
+  autre base, `Ctrl+Shift+N` nouvelle base, `Ctrl+Q` quitter.
+* Glisser-déposer une entrée sur un groupe pour la déplacer, ou sur la corbeille.
+
 ## Utiliser la ligne de commande
 
 ```sh

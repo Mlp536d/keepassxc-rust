@@ -237,7 +237,24 @@ fn entry_row(e: &Entry, origin: String) -> EntryRow {
         expired: e.times.is_expired(),
         is_group: false,
         origin: s(&origin),
+        initial: s(&initial(e.title())),
+        hue: hue(e.title()),
+        modified: s(&fmt_local(&e.times.last_modification)),
     }
+}
+
+/// Stable colour index (0..6) of the avatar of a row, derived from its title.
+fn hue(title: &str) -> i32 {
+    (title.chars().map(u32::from).fold(0u32, u32::wrapping_add) % 6) as i32
+}
+
+/// First letter of a title, upper-cased, for the avatar of a row.
+fn initial(title: &str) -> String {
+    title
+        .chars()
+        .find(|c| c.is_alphanumeric())
+        .map(|c| c.to_uppercase().collect())
+        .unwrap_or_else(|| "?".to_owned())
 }
 
 fn refresh_entries(ui: &AppWindow) {
@@ -270,6 +287,9 @@ fn refresh_entries(ui: &AppWindow) {
                             "{n} entrée(s)  -  origine : {}",
                             restore_label(db, g.previous_parent)
                         )),
+                        initial: s(&initial(&g.name)),
+                        hue: hue(&g.name),
+                        modified: s(&fmt_local(&g.times.last_modification)),
                     });
                 }
                 for e in &bin.entries {
@@ -856,6 +876,7 @@ fn copy_value(ui: &AppWindow, value: SecretString) {
 
 fn main() -> Result<(), slint::PlatformError> {
     let ui = AppWindow::new()?;
+    ui.set_version(s(env!("CARGO_PKG_VERSION")));
     if let Some(p) = std::env::args_os().nth(1).map(PathBuf::from).or_else(load_recent) {
         ui.set_db_path(s(&p.to_string_lossy()));
     }
@@ -1363,6 +1384,16 @@ fn main() -> Result<(), slint::PlatformError> {
             lock(&ui);
         }
         slint::CloseRequestResponse::HideWindow
+    });
+    // "File > Quit": same path as closing the window.
+    let w = ui.as_weak();
+    ui.on_request_quit(move || {
+        let Some(ui) = w.upgrade() else { return };
+        if !ui.get_locked() && with(|st| st.dirty) {
+            ui.set_asking_quit(true);
+        } else {
+            quit(&ui);
+        }
     });
     let w = ui.as_weak();
     ui.on_quit_save(move || {
