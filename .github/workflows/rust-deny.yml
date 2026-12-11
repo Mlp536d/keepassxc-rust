@@ -1,0 +1,29 @@
+name: Rust supply chain (weekly)
+
+# Dependencies can change under a fixed Cargo.lock: crates get yanked and new
+# advisories are published. Check weekly so it shows up before a release tag.
+
+on:
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: rust
+    shell: bash
+
+jobs:
+  deny:
+    name: cargo deny
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with: { tool: cargo-deny@0.22.3 }
+      - run: cargo deny --all-features check advisories licenses bans sources
