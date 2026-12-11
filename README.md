@@ -1,69 +1,91 @@
-# <img src="https://keepassxc.org/assets/img/keepassxc.svg" width="40" height="40"/> KeePassXC
+# KeePassXC-Rust
 
-[![OpenSSF Best Practices](https://bestpractices.coreinfrastructure.org/projects/6326/badge)](https://bestpractices.coreinfrastructure.org/projects/6326)
-[![TeamCity Build Status](https://ci.keepassxc.org/app/rest/builds/buildType:\(project:KeepassXC\)/statusIcon)](https://ci.keepassxc.org/?guest=1)
-[![codecov](https://codecov.io/gh/keepassxreboot/keepassxc/branch/develop/graph/badge.svg)](https://codecov.io/gh/keepassxreboot/keepassxc)
-[![GitHub release](https://img.shields.io/github/release/keepassxreboot/keepassxc)](https://github.com/keepassxreboot/keepassxc/releases/)
+[![Rust rewrite](https://github.com/Mlp536d/keepassxc-rust/actions/workflows/rust.yml/badge.svg?branch=rust-rewrite)](https://github.com/Mlp536d/keepassxc-rust/actions/workflows/rust.yml)
+[![Release](https://img.shields.io/github/v/release/Mlp536d/keepassxc-rust?include_prereleases)](https://github.com/Mlp536d/keepassxc-rust/releases)
+[![Licence](https://img.shields.io/badge/licence-GPL--2.0%20%2F%20GPL--3.0-blue)](#licence)
 
-[![Matrix community channel](https://img.shields.io/matrix/keepassxc:matrix.org?label=Community%20channel)](https://app.element.io/#/room/#keepassxc:mozilla.org)
-[![Matrix development channel](https://img.shields.io/matrix/keepassxc-dev:matrix.org?label=Development%20channel)](https://app.element.io/#/room/#keepassxc-dev:mozilla.org)
+Gestionnaire de mots de passe **portable et hors ligne**, réécriture en Rust de
+[KeePassXC](https://keepassxc.org). Il lit et écrit les bases **KDBX** de KeePassXC et
+KeePass 2 : vous pouvez passer de l'un à l'autre sans conversion.
 
-[KeePassXC](https://keepassxc.org) is a modern, secure, and open-source password manager that stores and manages your most sensitive information. You can run KeePassXC on Windows, macOS, and Linux systems. KeePassXC is for people with extremely high demands of secure personal data management. It saves many different types of information, such as usernames, passwords, URLs, attachments, and notes in an offline, encrypted file that can be stored in any location, including private and public cloud solutions. For easy identification and management, user-defined titles and icons can be specified for entries. In addition, entries are sorted into customizable groups. An integrated search function allows you to use advanced patterns to easily find any entry in your database. A customizable, fast, and easy-to-use password generator utility allows you to create passwords with any combination of characters or easy to remember passphrases.
+> **Projet non officiel**, indépendant de l'équipe KeePassXC. Pour KeePassXC lui-même, voir
+> [keepassxreboot/keepassxc](https://github.com/keepassxreboot/keepassxc).
 
-## Quick Start
+## Pourquoi cette version
 
-The [QuickStart Guide](https://keepassxc.org/docs/KeePassXC_GettingStarted.html) gets you started using KeePassXC on your Windows, macOS, or Linux computer using pre-compiled binaries from the [downloads page](https://keepassxc.org/download). Additionally, individual Linux distributions may ship their own versions, so please check your distribution's package list to see if KeePassXC is available. Detailed documentation is available in the [User Guide](https://keepassxc.org/docs/KeePassXC_UserGuide.html).
+* **Sûre dès la conception** : Rust sans aucun code `unsafe`, secrets effacés de la mémoire,
+  intégrité de la base vérifiée avant tout déchiffrement, fichiers piégés bornés.
+* **Portable** : un exécutable, aucune installation, aucun fichier de configuration.
+* **Hors ligne** : aucun accès réseau, aucune télémétrie.
+* **Compatible** : KDBX 4.1 / 4.0 / 3.1, AES-256, ChaCha20, Twofish, Argon2id, fichiers clés,
+  codes TOTP, import et export CSV.
 
-## Features List
+Le détail des fonctionnalités, du modèle de sécurité et des limites connues est dans
+**[rust/README.md](rust/README.md)**.
 
-KeePassXC has numerous features for novice and power users alike. Our goal is to create an application that can be used by anyone while still offering advanced features to those that need them.
+## Télécharger
 
-### Core Features
+Les versions prêtes à l'emploi sont dans les
+**[Releases](https://github.com/Mlp536d/keepassxc-rust/releases)** :
 
-* Create, open, and save databases in the KDBX format (KeePass-compatible with KDBX4 and KDBX3)
-* All information is encrypted at rest and never exposed outside the program
-* Store sensitive information in entries that are organized by groups
-* Password generator
-* Search for entries
-* TOTP storage and generation
-* YubiKey/OnlyKey challenge-response support
-* Auto-Type passwords into applications
-* Browser integration with Google Chrome, Mozilla Firefox, Microsoft Edge, Chromium, Vivaldi, Brave, and Tor-Browser
-* Support for passkeys using the browser integration
-* Entry icon download
-* Import databases from CSV, 1Password, Bitwarden, Proton Pass, and KeePass1 formats
+| Système | Fichier |
+|---|---|
+| Windows 10/11 | `KeePassXC-Rust-<v>-windows-x64.exe` (portable) ou `...-portable.zip` |
+| macOS (Intel et Apple Silicon) | `KeePassXC-Rust-<v>-macos-universal.zip` |
+| Debian, Ubuntu, Mint | `keepassxc-rust_<v>_amd64.deb` |
+| Fedora, RHEL, openSUSE | `keepassxc-rust-<v>-1.x86_64.rpm` |
+| Linux, toutes distributions | `KeePassXC-Rust-<v>-x86_64.AppImage` ou `.tar.gz` |
+| Ligne de commande seule | `kpx-<v>-...` |
 
-### Advanced
-* Database reports (password health, HIBP, and statistics)
-* Database export to CSV, XML, and HTML formats
-* TOTP storage and generation
-* Field references between entries
-* File attachments and custom attributes
-* Entry history and data restoration
-* Command line interface (keepassxc-cli)
-* SSH Agent integration
-* FreeDesktop.org Secret Service (replace Gnome keyring, etc.)
-* Additional encryption choices: Twofish and ChaCha20
+Vérifiez vos téléchargements avec `SHA256SUMS.txt`, publié avec chaque version.
 
-For a full list of changes, read the [CHANGELOG](CHANGELOG.md) document. \
-For a full list of keyboard shortcuts, see [KeyboardShortcuts.adoc](./docs/topics/KeyboardShortcuts.adoc)
+## Aperçu
 
-## Building KeePassXC
+```sh
+kpx create coffre.kdbx --name "Perso"     # nouvelle base (mot de passe demandé sans écho)
+kpx add coffre.kdbx /Mail -u moi@example.com -g -L 24
+kpx clip coffre.kdbx /Mail                # copié, effacé du presse-papiers après 10 s
+kpx totp coffre.kdbx /GitHub              # code TOTP
+```
 
-Detailed instructions are available in the [Build and Install](./INSTALL.md) page and in the [Wiki](https://github.com/keepassxreboot/keepassxc/wiki/Building-KeePassXC).
+L'application de bureau `keepassxc-rust` propose les mêmes fonctions avec une interface
+graphique (groupes, entrées, détails, menus contextuels, raccourcis clavier).
 
-## Contributing
+## Compiler
 
-We are always looking for suggestions on how to improve KeePassXC. If you find any bugs or have an idea for a new feature, please let us know by opening a report in the [issue tracker](https://github.com/keepassxreboot/keepassxc/issues) on GitHub, or join us on [Matrix community channel](https://matrix.to/#/!zUxwGnFkUyycpxeHeM:matrix.org?via=matrix.org) or [Matrix development channel](https://matrix.to/#/!RhJPJPGwQIFVQeXqZa:matrix.org?via=matrix.org), or on IRC in [Libera.Chat](https://web.libera.chat/) channels #keepassxc and #keepassxc-dev.
+Rust 1.95 ou plus récent :
 
-You may directly contribute your own code by submitting a pull request. Please read the [CONTRIBUTING](.github/CONTRIBUTING.md) document for further information.
+```sh
+cd rust
+cargo test --workspace
+cargo build --release      # target/release/kpx et target/release/keepassxc-rust
+```
 
-Contributors are required to adhere to the project's [Code of Conduct](CODE-OF-CONDUCT.md).
+Dépendances système sous Linux, compilation à la main des paquets : voir
+[rust/README.md](rust/README.md#compiler).
 
-## Generative AI
+## Organisation du dépôt
 
-Generative AI is fast becoming a first-party feature in most development environments, including GitHub itself. If the majority of a code submission is made using Generative AI (e.g., agent-based or vibe coding) then **we will document that in the pull request.** All code submissions go through a rigorous review process regardless of the development workflow or submitter.
+| Dossier | Contenu |
+|---|---|
+| [`rust/`](rust/) | **La réécriture Rust** : moteur `kpx-core`, CLI `kpx`, application `kpx-gui` |
+| `src/`, `tests/`, CMake | Code C++ de KeePassXC, gardé comme **référence** ; ses bases de test servent aux tests de compatibilité |
 
-## License
+## Contribuer
 
-KeePassXC code is licensed under GPL-2 or GPL-3. Additional licensing for third-party files is detailed in [COPYING](./COPYING).
+Les signalements de bugs, idées et pull requests sont bienvenus : lisez
+[CONTRIBUTING](.github/CONTRIBUTING.md) et le [Code de conduite](CODE-OF-CONDUCT.md).
+
+**Faille de sécurité** : ne l'ouvrez pas en issue publique. Utilisez
+[« Report a vulnerability »](https://github.com/Mlp536d/keepassxc-rust/security/advisories/new).
+
+## Licence
+
+* Code de la réécriture Rust (`kpx-core`, `kpx`) : **GPL-2.0 ou GPL-3.0**, au choix, comme KeePassXC.
+* Application de bureau (`kpx-gui`) : **GPL-3.0**, imposée par la licence de Slint.
+* Code C++ de KeePassXC et fichiers tiers : voir [COPYING](COPYING).
+
+Textes complets : [LICENSE.GPL-2](LICENSE.GPL-2), [LICENSE.GPL-3](LICENSE.GPL-3).
+
+KeePassXC est un projet de l'équipe KeePassXC ; ce dépôt en reprend le code et le format sous les
+termes de la GPL, sans affiliation.

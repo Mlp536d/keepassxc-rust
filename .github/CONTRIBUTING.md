@@ -1,238 +1,99 @@
-# Contributing to KeePassXC
+# Contribuer à KeePassXC-Rust
 
-:+1::tada: First off, thanks for taking the time to contribute! :tada::+1:
+Merci de prendre le temps de contribuer ! Ce guide explique comment signaler un problème,
+proposer une idée ou envoyer du code.
 
-The following is a set of guidelines for contributing to KeePassXC on GitHub.
-These are just guidelines, not rules. Use your best judgment, and feel free to propose changes to this document in a pull request.
+Toute participation implique de respecter le [Code de conduite](../CODE-OF-CONDUCT.md).
 
-#### Table of contents
+## Signaler une faille de sécurité
 
-[What should I know before I get started?](#what-should-i-know-before-i-get-started)
-  * [Open Source Contribution Policy](#open-source-contribution-policy)
+**Jamais en issue publique.** Utilisez
+[« Report a vulnerability »](https://github.com/Mlp536d/keepassxc-rust/security/advisories/new) :
+le signalement reste privé jusqu'à la publication d'un correctif. Décrivez la version touchée,
+les étapes pour reproduire et l'impact. N'envoyez **jamais** une vraie base de mots de passe :
+fabriquez une base de test.
 
-[How can I contribute?](#how-can-i-contribute)
-  * [Feature requests](#feature-requests)
-  * [Bug reports](#bug-reports)
-  * [Discuss with the team](#discuss-with-the-team)
-  * [Your first code contribution](#your-first-code-contribution)
-  * [Using AI](#using-ai)
-  * [Pull requests](#pull-requests)
-  * [Translations](#translations)
+## Signaler un bug
 
-[Styleguides](#styleguides)
-  * [Git branch strategy](#git-branch-strategy)
-  * [Git commit messages](#git-commit-messages)
-  * [Coding styleguide](#coding-styleguide)
+Avant d'ouvrir une [issue](https://github.com/Mlp536d/keepassxc-rust/issues), vérifiez qu'elle
+n'existe pas déjà. Indiquez :
 
+* la version (`kpx --version`, ou le nom du fichier téléchargé) et le système ;
+* ce que vous avez fait, ce que vous attendiez, ce qui s'est passé ;
+* le message d'erreur exact.
 
-## What should I know before I get started?
-### Open Source Contribution Policy
-**Source**: [Version 0.3, 2015–11–18](https://medium.com/@jmaynard/a-contribution-policy-for-open-source-that-works-bfc4600c9d83#.i9ntbhmad)
+Si le problème concerne une base précise, reproduisez-le avec une base de test sans vrais secrets.
 
-#### Policy
+## Proposer une fonctionnalité
 
-We will accept contributions of good code that we can use from anyone.
+Ouvrez une issue qui décrit le besoin avant d'écrire beaucoup de code : cela évite de travailler
+sur une piste qui ne serait pas retenue. La [feuille de route](../rust/README.md#feuille-de-route)
+indique ce qui est déjà prévu.
 
-#### What this means
+## Contribuer du code
 
- - “We will accept”: This means that we will incorporate your contribution into the project’s codebase, adapt it as needed, and give you full credit for your work.
- - “contributions”: This means just about anything you wish to contribute to the project, as long as it is good code we can use. The easier you make it for us to accept your contribution, the happier we are, but if it’s good enough, we will do a reasonable amount of work to use it.
- - “of good code”: This means that we will accept contributions that work well and efficiently, that fit in with the goals of the project, that match the project’s coding style, and that do not impose an undue maintenance workload on us going forward. This does not mean just program code, either, but documentation and artistic works as appropriate to the project.
- - “that we can use”: This means that your contribution must be given freely and irrevocably, that you must have the right to contribute it for our unrestricted use, and that your contribution is made under a license that is compatible with the license the project has chosen and that permits us to include, distribute, and modify your work without restriction.
- - “from anyone”: This means exactly that. We don’t care about anything but your code. We don’t care about your race, religion, national origin, biological gender, perceived gender, sexual orientation, lifestyle, political viewpoint, or anything extraneous like that. We will neither reject your contribution nor grant it preferential treatment on any basis except the code itself. We do, however, reserve the right to limit your access to our community if you violate our [Code of Conduct](../CODE-OF-CONDUCT.md).
+Le développement se fait dans [`rust/`](../rust/), sur la branche `rust-rewrite`. Le code C++ du
+dépôt sert uniquement de référence : ne le modifiez que si la contribution le concerne
+explicitement.
 
-#### If Your Contribution Is Rejected
+### Mettre en place
 
-If we reject your contribution, it means only that we do not consider it suitable for our project in the form it was submitted. It is not personal. If you ask civilly, we will be happy to discuss it with you and help you understand why it was rejected, and if possible improve it so we can accept it.
+Rust 1.95 ou plus récent. Sous Linux : `libfontconfig1-dev libxkbcommon-dev` (ou l'équivalent de
+votre distribution) pour l'interface graphique.
 
-#### Revision History
- * 0.1, 2011–11–18: Initial draft.
- * 0.2, 2011–11–18: Added “If Your Contribution Is Rejected” section.
- * 0.3, 2011–11–19: Added “irrevocably” to “we can use” and changed “it” to “your contribution” in the “if rejected” section. Thanks to Patrick Maupin.
-
-
-## How can I contribute?
-### Feature requests
-
-We're always looking for suggestions to improve our application. If you have a suggestion to improve an existing feature, or would like to suggest a completely new feature for KeePassXC, please use the [issue tracker on GitHub][issues-section].
-
-### Bug reports
-
-Our software isn't always perfect, but we strive to always improve our work. You may file bug reports in the issue tracker.
-
-Before submitting a bug report, check if the problem has already been reported. Please refrain from opening a duplicate issue. If you want to add further information to an existing issue, simply add a comment on that issue.
-
-### Discuss with the team
-
-As with feature requests, you can talk to the KeePassXC team about bugs, new features, other issues and pull requests on the dedicated issue tracker, on the [Matrix development channel](https://matrix.to/#/!RhJPJPGwQIFVQeXqZa:matrix.org?via=matrix.org), or in the IRC channel on Libera.Chat (`#keepassxc-dev` on `irc.libera.chat`, or use a [webchat link](https://web.libera.chat/#keepassxc-dev)).
-
-### Your first code contribution
-
-Unsure where to begin contributing to KeePassXC? You can start by looking through these `beginner` and `help-wanted` issues:
-
-* [Beginner issues][beginner] – issues which should only require a few lines of code, and a test or two.
-* ['Help wanted' issues][help-wanted] – issues which should be a bit more involved than `beginner` issues.
-
-Both issue lists are sorted by total number of comments. While not perfect, looking at the number of comments on an issue can give a general idea of how much an impact a given change will have.
-
-### Using AI
-
-Generative AI is fast becoming a first-party feature in most development environments, including GitHub itself. If you use Generative AI to write the vast majority of your submission (e.g., agent-based or vibe coding) then you **must document your use of AI** in your pull request. Please include the service you used and/or model that generated the code. All code submissions go through a rigorous review process regardless of the development workflow used.
-
-### Pull requests
-
-Along with our desire to hear your feedback and suggestions, we're also interested in accepting direct assistance in the form of code.
-
-All pull requests must comply with the above requirements and with the [styleguides](#styleguides).
-
-### Translations
-
-Translations are managed on [Transifex](https://explore.transifex.com/keepassxc/keepassxc/) which offers a web interface.
-Please join an existing language team or request a new one if there is none.
-
-If you open a Pull Request with new strings that require translations, you will need to run the following:
-```
-./release-tool i18n lupdate
-```
-This will make the new strings available for translation in Transifex.
-
-## Styleguides
-
-### Git branch strategy
-
-The Branch Strategy is based on [git-flow-lite](http://nvie.com/posts/a-successful-git-branching-model/).
-
-* **develop** – points to the development of the next release, contains tested and reviewed code
-* **feature/**[name] – points to a branch with a new feature, one which is candidate for merge into develop (subject to rebase)
-* **fix/**[name] – points to a branch with a fix for a particular issue ID
-
-Note: The **latest** tag is used to point to the most recent stable release.
-
-
-### Git commit messages
-
-* Use the present tense ("Add feature" not "Added feature")
-* Use the imperative mood ("Move cursor to…" not "Moves cursor to…")
-* Limit the first line to 72 characters or less
-* Reference issues and pull requests liberally
-* If your pull request fixes an existing issue, add "Fixes #ISSUENUMBER" to your pull request description
-
-### Coding styleguide
-
-The coding style of the project is enforced using llvm's `clang-format` formatting tool. A thorough description
-of the coding style can be found in the `.clang-format` file, but the main conventions are presented here.
-
-Formatting can be performed automatically by calling `make format` from the `build/` directory.
-
-Note that [formatting can be disabled on a piece of code](https://clang.llvm.org/docs/ClangFormatStyleOptions.html#disabling-formatting-on-a-piece-of-code) if manual formatting is deemed more readable.
-
-#### Naming convention
-`lowerCamelCase`
-
-For names made of only one word, the first letter should be lowercase.
-For names made of multiple concatenated words, the first letter of the whole is lowercase, and the first letter of each subsequent word is capitalized.
-
-#### Indention
-For **C++ files** (*.cpp .h*): 4 spaces
-For **Qt-UI files** (*.ui*): 2 spaces
-
-#### Includes
-```cpp
-// Class includes
-#include "MyWidget.h"
-#include "ui_MyWidget.h"
-
-// Application includes
-#include "core/Config.h"
-#include "core/Resources.h"
-
-// Global includes
-#include <QWidget>
-#include <stdin>
+```sh
+cd rust
+cargo test --workspace
 ```
 
-#### Classes
-```cpp
-// Note: order is important, stay organized!
-class MyWidget : public QWidget
-{
-    Q_OBJECT
+### Avant d'ouvrir une pull request
 
-public:
-    explicit MyWidget(QWidget* parent);
-    ~MyWidget() override;
+La CI refuse la pull request si l'une de ces commandes échoue :
 
-signals:
-    void alert();
-
-public slots:
-    void processEvent(Event* event);
-
-private slots:
-    void myEvent(Event* event);
-
-private:
-    const QScopedPointer<Ui::MyWidget> m_ui;
-    int m_counter;
-};
-
-// Note: alignment of variable initialization
-MyWidget::MyWidget(QWidget* parent)
-    : QWidget(parent)
-    , m_ui(new Ui::MyWidget())
-{
-
-}
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace
+cargo deny check            # si vous ajoutez ou mettez à jour une dépendance
 ```
 
-#### Pointers / References
-```cpp
-int* count;
-const QString& string;
-```
+* **Tests** : toute correction ou fonctionnalité vient avec ses tests. Les tests de compatibilité
+  ([`compat.rs`](../rust/crates/kpx-core/tests/compat.rs)) utilisent les bases de `tests/data/`.
+* **Dépendances** : chaque nouvelle dépendance doit être justifiée. Commitez `Cargo.lock`.
+* **Documentation** : documentez les éléments publics de `kpx-core` et mettez à jour
+  [rust/README.md](../rust/README.md) si le comportement visible change.
 
-#### Braces
-```cpp
-if (condition) {
-    doSomething();
-} else {
-    doSomethingElse();
-}
+### Règles de sécurité
 
-void ExampleClass::exampleFunction()
-{
-    doSomething();
-}
-```
+Ces règles protègent les données des utilisateurs ; une pull request qui ne les respecte pas ne
+sera pas acceptée.
 
-#### Switch statement
-```cpp
-// Note: avoid declaring variables in a switch statement
-switch (a) {
-case 1:
-    doSomething();
-    break;
+* **Pas de code `unsafe`** (interdit dans tout le workspace).
+* **Pas de `unwrap`, `expect`, `panic!` ni d'indexation directe** dans le code hors tests :
+  utilisez `Result` et `.get()`.
+* **Tout secret** (mot de passe, clé, données déchiffrées) est stocké dans un type qui s'efface de
+  la mémoire (`SecretString`, `SecretBytes`) et ne s'affiche pas dans les journaux.
+* **Tout ce qui est lu dans un fichier est borné** (tailles, paramètres de dérivation, profondeur
+  XML…) et l'intégrité est vérifiée avant d'interpréter les données déchiffrées.
+* **Ne jamais perdre de données** : un champ KDBX que le modèle ne comprend pas doit être conservé
+  à l'enregistrement.
+* **Pas d'accès réseau, pas de télémétrie, pas de fichier de configuration.**
+* **Le mot de passe maître** ne passe jamais par un argument ni une variable d'environnement.
+* La cryptographie (`crypto.rs`, `kdbx.rs`) ne change pas d'algorithme sans discussion préalable
+  dans une issue.
 
-// Note: use braces if necessary
-default: {
-    doSomethingElse();
-    break;
-}
-}
-```
+### Commits et pull requests
 
-#### Member variables
-Use prefix: `m_*`
+* Messages de commit en anglais, à l'impératif, préfixés par la zone touchée : `rust: …`,
+  `rust(gui): …`, `ci: …`.
+* Une pull request = un sujet. Expliquez ce qui change, pourquoi, et comment vous l'avez testé.
+* Pas de capture d'écran d'une vraie base.
+* **IA générative** : si la majeure partie du code a été écrite par une IA, indiquez-le dans la
+  pull request, avec l'outil ou le modèle utilisé. Le code est relu de la même façon dans tous les
+  cas.
 
-Example: `m_variable`
+## Licence des contributions
 
-#### GUI widget names
-Widget names must be related to the desired program behavior, and preferably end with the widget's classname.
-
-Example: `<widget class="QCheckBox" name="rememberCheckBox">`
-
-
-
-[beginner]:https://github.com/keepassxreboot/keepassxc/issues?utf8=%E2%9C%93&q=is%3Aopen+is%3Aissue+label%3A%22good+first+issue%22+sort%3Acomments-desc+
-[help-wanted]:https://github.com/keepassxreboot/keepassx/issues?q=is%3Aopen+is%3Aissue+label%3A%22help+wanted%22+sort%3Acomments-desc
-[issues-section]:https://github.com/keepassxreboot/keepassxc/issues
+En contribuant, vous acceptez que votre code soit distribué sous les licences du projet :
+GPL-2.0 ou GPL-3.0 au choix, et GPL-3.0 pour l'application de bureau (`kpx-gui`). Vous devez avoir
+le droit de soumettre ce code sous ces licences.

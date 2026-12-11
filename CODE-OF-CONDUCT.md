@@ -1,20 +1,38 @@
-# Contributor Code of Conduct
+# Code de conduite
 
-KeePassXC is an open project that welcomes everybody no matter their ethnicity, sex,
-sexual identity or orientation, age, socio-economic status, nationality, or religion.
-Regardless of what background you come from, feel encouraged to participate in
-the project and express your views as long you are respectful to others.
+KeePassXC-Rust est ouvert à tout le monde, quels que soient l'origine, le genre, l'identité ou
+l'orientation sexuelle, l'âge, le handicap, la situation sociale, la nationalité, la religion ou
+le niveau d'expérience. Chacun est invité à participer et à donner son avis, dans le respect des
+autres.
 
-We value all members of our community and so in order to ensure a harassment-free
-experience for everyone and mutual respect among members of this community, we
-impose the following simple rules:
+## Ce que nous attendons
 
-- No bullying, no insults. Any form of harassment will not be tolerated.
-- No racism, no sexism, no homophobia, no hurtful extremist views of any kind.
-- Be mindful of what you say, be diligent in how you say it.
-- Show respect and, as always, be excellent to each other.
+* Rester courtois et bienveillant, y compris en cas de désaccord.
+* Critiquer le code et les idées, jamais les personnes.
+* Accueillir les débutants et les questions, même simples.
+* Accepter qu'une contribution soit refusée ou modifiée : ce n'est pas un jugement personnel.
 
-Violations of these rules or any other form of abuse can be reported confidentially
-to conduct AT keepassxc DOT org. Members who do not adhere to our code of conduct
-will be banned either permanently or until they change their ways so as to be
-compatible with a friendly, open, and inclusive community.
+## Ce qui n'est pas accepté
+
+* Le harcèlement, les insultes, les intimidations, sous quelque forme que ce soit.
+* Les propos racistes, sexistes, homophobes, transphobes ou extrémistes.
+* La publication d'informations privées d'une personne sans son accord.
+* Les messages répétés, hors sujet ou provocateurs destinés à perturber les échanges.
+
+## Où s'applique ce code
+
+Dans tous les espaces du projet : issues, pull requests, revues de code, discussions et tout
+autre échange au nom du projet.
+
+## Signaler un problème
+
+Signalez un comportement contraire à ce code en ouvrant un
+[signalement privé](https://github.com/Mlp536d/keepassxc-rust/security/advisories/new)
+(précisez « Code de conduite » dans le titre), ou via la fonction
+[Report content](https://docs.github.com/fr/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam)
+de GitHub sur le message concerné. Les signalements sont traités de manière confidentielle.
+
+## Conséquences
+
+Selon la gravité : rappel à l'ordre, suppression du message, puis exclusion temporaire ou
+définitive du projet. Une personne exclue peut revenir si elle s'engage à respecter ce code.

@@ -1,3 +1,22 @@
+KeePassXC-Rust - https://github.com/Mlp536d/keepassxc-rust
+Copyright (C) 2026 KeePassXC-Rust contributors
+
+KeePassXC-Rust is an unofficial Rust rewrite of KeePassXC, not affiliated
+with the KeePassXC Team. It is a derivative work of KeePassXC and is
+distributed under the same terms:
+
+  - rust/crates/kpx-core, rust/crates/kpx-cli: GPL-2.0-only OR GPL-3.0-only
+  - rust/crates/kpx-gui (desktop application): GPL-3.0-only, because it
+    uses the Slint toolkit under its GPL-3.0 license
+  - share/wordlists/eff_large.wordlist (embedded in kpx-core): CC BY 3.0 US,
+    Electronic Frontier Foundation
+
+Full texts: LICENSE.GPL-2 and LICENSE.GPL-3. The notices below, from the
+original KeePassXC project, cover the C++ code and the third-party files
+kept in this repository; they remain in force.
+
+====================================================================
+
 KeePassXC - http://www.keepassxc.org/
 Copyright (C) 2016-2023 KeePassXC Team <team@keepassxc.org>
 
